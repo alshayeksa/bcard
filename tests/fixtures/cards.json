@@ -1,0 +1,73 @@
+{
+  "cards": [
+    {
+      "id": "d2204788-23d5-4605-81c6-c39cf8df9930",
+      "slug": "sample-card",
+      "data": {
+        "name": {
+          "ar": "نموذج تجريبي",
+          "en": "Sample Person"
+        },
+        "title": {
+          "ar": "مدير المنتجات",
+          "en": "Product Manager"
+        },
+        "company": {
+          "ar": "شركة التجربة",
+          "en": "Sample Co"
+        },
+        "dept": {
+          "ar": "",
+          "en": "Growth"
+        },
+        "bio": {
+          "ar": "سطر أول\nسطر ثانٍ",
+          "en": "Line one\nLine two"
+        },
+        "address": {
+          "ar": "الرياض",
+          "en": "Riyadh"
+        },
+        "map": "https://maps.google.com/?q=Riyadh",
+        "phones": [
+          {
+            "v": "+966 50 000 0001",
+            "type": "mobile",
+            "wa": true
+          },
+          {
+            "v": "011 000 0002",
+            "type": "work",
+            "wa": false
+          }
+        ],
+        "emails": [
+          {
+            "v": "sample@example.com",
+            "type": "work"
+          }
+        ],
+        "links": [
+          {
+            "v": "example.com/me",
+            "label": "Portfolio"
+          }
+        ],
+        "socials": {
+          "linkedin": "sample",
+          "x": "@sample"
+        },
+        "theme": "ocean",
+        "defLang": "ar",
+        "photo": "",
+        "logo": ""
+      },
+      "views": 0,
+      "saves": 0,
+      "contacts": 0,
+      "createdAt": 1798065483,
+      "updatedAt": 1798065484
+    }
+  ],
+  "max": 10
+}

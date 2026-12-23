@@ -1,0 +1,57 @@
+{
+  "user": {
+    "id": "f255c3e9-c298-433d-8dd7-225b0aff8ae9",
+    "email": "sample@example.com",
+    "name": "Sample Person",
+    "lang": "ar"
+  },
+  "card": {
+    "id": "d2204788-23d5-4605-81c6-c39cf8df9930",
+    "slug": "sample-person",
+    "data": {
+      "name": {
+        "ar": "",
+        "en": "Sample Person"
+      },
+      "title": {
+        "ar": "",
+        "en": ""
+      },
+      "company": {
+        "ar": "",
+        "en": ""
+      },
+      "dept": {
+        "ar": "",
+        "en": ""
+      },
+      "bio": {
+        "ar": "",
+        "en": ""
+      },
+      "address": {
+        "ar": "",
+        "en": ""
+      },
+      "map": "",
+      "phones": [],
+      "emails": [
+        {
+          "v": "sample@example.com",
+          "type": "work"
+        }
+      ],
+      "links": [],
+      "socials": {},
+      "theme": "emerald",
+      "defLang": "ar",
+      "photo": "",
+      "logo": ""
+    },
+    "views": 0,
+    "saves": 0,
+    "contacts": 0,
+    "createdAt": 1798065483,
+    "updatedAt": 1798065483
+  }
+}

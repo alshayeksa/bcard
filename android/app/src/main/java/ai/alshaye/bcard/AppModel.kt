@@ -1,0 +1,222 @@
+package ai.alshaye.bcard
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import java.security.KeyStore
+import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** نصوص الواجهة باللغة الحالية: L("home.new") */
+class L10n(val lang: String) {
+    private val index = if (lang == "en") 1 else 0
+    val isArabic: Boolean get() = lang != "en"
+
+    operator fun invoke(key: String): String = L10N_TABLE[key]?.get(index) ?: key
+
+    /** رسالة خطأ الخادم برمزه، أو رسالة عامة للرموز غير المعروفة. */
+    fun error(code: String): String = L10N_TABLE["e.$code"]?.get(index) ?: invoke("e.server_error")
+}
+
+val LocalL10n = staticCompositionLocalOf { L10n("ar") }
+val LocalModel = staticCompositionLocalOf<AppModel> { error("no model") }
+
+/** رمز الجلسة مشفّرًا بمفتاح AES-GCM محفوظ في Android Keystore، فلا يُقرأ خارج هذا الجهاز. */
+class KeystoreSessionStore(context: Context) : SessionStore {
+    private val prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE)
+
+    @Volatile
+    private var cached: String? = load()
+
+    override var sid: String?
+        get() = cached
+        set(value) {
+            cached = value
+            val stored = value?.let { runCatching { encrypt(it) }.getOrNull() }
+            prefs.edit().apply { if (stored == null) remove(KEY) else putString(KEY, stored) }.apply()
+        }
+
+    private fun load(): String? {
+        val stored = prefs.getString(KEY, null) ?: return null
+        return runCatching { decrypt(stored) }.getOrElse {
+            prefs.edit().remove(KEY).apply()
+            null
+        }
+    }
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return gen.generateKey()
+    }
+
+    private fun encrypt(plain: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        val out = cipher.iv + cipher.doFinal(plain.toByteArray())
+        return Base64.encodeToString(out, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(stored: String): String {
+        val raw = Base64.decode(stored, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12)) }
+        return String(cipher.doFinal(raw, 12, raw.size - 12))
+    }
+
+    private companion object {
+        const val KEY = "sid"
+        const val ALIAS = "bcard.session"
+    }
+}
+
+enum class Phase { Loading, Offline, SignedOut, SignedIn }
+
+sealed interface Screen {
+    data class View(val cardId: String) : Screen
+    data class Edit(val cardId: String) : Screen
+}
+
+class AppModel(context: Context) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("app", Context.MODE_PRIVATE)
+    val scope: CoroutineScope = MainScope()
+    val api = Api(KeystoreSessionStore(app))
+
+    var lang by mutableStateOf(prefs.getString("lang", null) ?: if (Locale.getDefault().language == "ar") "ar" else "en")
+        private set
+    var phase by mutableStateOf(Phase.Loading)
+        private set
+    var user by mutableStateOf<User?>(null)
+        private set
+    var cards by mutableStateOf<List<Card>>(emptyList())
+        private set
+    var refreshing by mutableStateOf(false)
+        private set
+
+    /** الشاشات المفتوحة فوق الرئيسية. */
+    val stack = mutableStateListOf<Screen>()
+
+    /** رسالة قصيرة تظهر أسفل الشاشة. */
+    var notice by mutableStateOf<String?>(null)
+
+    val l10n: L10n get() = L10n(lang)
+
+    fun card(id: String): Card? = cards.firstOrNull { it.id == id }
+
+    fun start() {
+        if (!api.signedIn) {
+            phase = Phase.SignedOut
+            return
+        }
+        phase = Phase.Loading
+        scope.launch {
+            try {
+                user = api.me()
+                cards = api.cards()
+                phase = Phase.SignedIn
+            } catch (e: ApiException) {
+                phase = if (api.signedIn) Phase.Offline else Phase.SignedOut
+            }
+        }
+    }
+
+    fun changeLang(value: String) {
+        if (value == lang) return
+        lang = value
+        prefs.edit().putString("lang", value).apply()
+        if (phase == Phase.SignedIn) scope.launch { runCatching { api.updateMe(lang = value) }.onSuccess { user = it } }
+    }
+
+    /** يعرض الخطأ، ويعيد المستخدم إلى الدخول إن انتهت جلسته. */
+    fun report(e: ApiException) {
+        if (e.code == "unauthorized") signedOut()
+        notice = l10n.error(e.code)
+    }
+
+    private fun signedOut() {
+        user = null
+        cards = emptyList()
+        stack.clear()
+        phase = Phase.SignedOut
+    }
+
+    suspend fun login(email: String, password: String) {
+        user = api.login(email, password)
+        cards = api.cards()
+        phase = Phase.SignedIn
+    }
+
+    suspend fun signup(name: String, email: String, password: String) {
+        val (u, card) = api.signup(name, email, password, lang)
+        user = u
+        cards = listOf(card)
+        phase = Phase.SignedIn
+        // الحساب الجديد يبدأ ببطاقة فارغة: نفتح محرّرها مباشرة
+        stack.add(Screen.Edit(card.id))
+    }
+
+    suspend fun logout() {
+        runCatching { api.logout() }
+        signedOut()
+    }
+
+    suspend fun deleteAccount(password: String) {
+        api.deleteAccount(password)
+        signedOut()
+    }
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        scope.launch {
+            try {
+                cards = api.cards()
+            } catch (e: ApiException) {
+                report(e)
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+
+    suspend fun createCard(): Card {
+        val card = api.createCard()
+        cards = cards + card
+        return card
+    }
+
+    suspend fun saveCard(id: String, data: CardData, slug: String): Card {
+        val saved = api.saveCard(id, data, slug)
+        cards = cards.map { if (it.id == id) saved else it }
+        return saved
+    }
+
+    suspend fun deleteCard(id: String) {
+        api.deleteCard(id)
+        stack.removeAll { it is Screen.View && it.cardId == id || it is Screen.Edit && it.cardId == id }
+        cards = cards.filterNot { it.id == id }
+    }
+
+    suspend fun renameUser(name: String) {
+        user = api.updateMe(name = name)
+    }
+}

@@ -1,0 +1,9 @@
+{
+  "user": {
+    "id": "f255c3e9-c298-433d-8dd7-225b0aff8ae9",
+    "email": "sample@example.com",
+    "name": "Sample Person",
+    "lang": "ar",
+    "isAdmin": false
+  }
+}
