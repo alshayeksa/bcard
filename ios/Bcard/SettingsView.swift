@@ -33,7 +33,7 @@ struct SettingsView: View {
                 }
                 SectionCard(title: L("set.about")) {
                     SettingRow(icon: "globe", title: L("set.website"), value: Config.host, ltr: true, trailing: "arrow.up.right") {
-                        if !Actions.open(Config.base) { model.say(L("card.noApp")) }
+                        Actions.open(Config.base) { model.say(L("card.noApp")) }
                     }
                     Divider().overlay(Palette.line)
                     SettingRow(icon: "star", title: L("set.version"), value: version, ltr: true)

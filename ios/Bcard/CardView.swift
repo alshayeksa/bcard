@@ -26,8 +26,8 @@ struct CardContent: View {
     private var color: Color { CardTheme.colors(data.theme).0 }
     private func T(_ key: String) -> String { LL(key, lang) }
 
-    private func open(_ ok: Bool) {
-        if !ok { model.say(L("card.noApp")) }
+    private func open(_ url: String) {
+        Actions.open(url) { model.say(L("card.noApp")) }
     }
 
     var body: some View {
@@ -112,16 +112,16 @@ struct CardContent: View {
         if firstPhone != nil || waPhone != nil || firstEmail != nil || firstLink != nil {
             HStack(spacing: 10) {
                 if let p = firstPhone {
-                    QuickButton(label: T("card.call"), icon: "phone.fill", brand: nil, color: color) { open(Actions.dial(p.v)) }
+                    QuickButton(label: T("card.call"), icon: "phone.fill", brand: nil, color: color) { open(CardRules.telUrl(p.v)) }
                 }
                 if let p = waPhone {
-                    QuickButton(label: T("card.whatsapp"), icon: nil, brand: "whatsapp", color: color) { open(Actions.open(CardRules.waUrl(p.v))) }
+                    QuickButton(label: T("card.whatsapp"), icon: nil, brand: "whatsapp", color: color) { open(CardRules.waUrl(p.v)) }
                 }
                 if let e = firstEmail {
-                    QuickButton(label: T("card.email"), icon: "envelope.fill", brand: nil, color: color) { open(Actions.mail(e.v)) }
+                    QuickButton(label: T("card.email"), icon: "envelope.fill", brand: nil, color: color) { open("mailto:" + e.v) }
                 }
                 if let u = firstLink {
-                    QuickButton(label: T("card.website"), icon: "globe", brand: nil, color: color) { open(Actions.open(u)) }
+                    QuickButton(label: T("card.website"), icon: "globe", brand: nil, color: color) { open(u) }
                 }
             }
             .padding(.horizontal, 20)
@@ -131,7 +131,7 @@ struct CardContent: View {
 
     private func whatsApp(_ p: Phone) -> (() -> Void)? {
         guard p.wa else { return nil }
-        return { open(Actions.open(CardRules.waUrl(p.v))) }
+        return { open(CardRules.waUrl(p.v)) }
     }
 
     private var mapUrl: String {
@@ -147,26 +147,26 @@ struct CardContent: View {
             ForEach(data.phones) { p in
                 InfoRow(icon: "phone.fill", value: p.v, label: T("t." + p.type), color: color, ltr: true,
                         whatsApp: whatsApp(p), whatsAppLabel: T("card.whatsapp")) {
-                    open(Actions.dial(p.v))
+                    open(CardRules.telUrl(p.v))
                 }
             }
             ForEach(data.emails) { e in
                 InfoRow(icon: "envelope.fill", value: e.v, label: T("card.email") + " · " + T("t." + e.type), color: color, ltr: true) {
-                    open(Actions.mail(e.v))
+                    open("mailto:" + e.v)
                 }
             }
             ForEach(data.links) { l in
                 let u = CardRules.normUrl(l.v)
                 if !u.isEmpty {
                     InfoRow(icon: "globe", value: CardRules.prettyUrl(u), label: l.label.isEmpty ? T("card.website") : l.label, color: color, ltr: true) {
-                        open(Actions.open(u))
+                        open(u)
                     }
                 }
             }
             if !address.isEmpty || !data.map.isEmpty {
                 InfoRow(icon: "mappin.and.ellipse", value: address.isEmpty ? CardRules.prettyUrl(mapUrl) : address, label: T("card.address"),
                         color: color, ltr: address.isEmpty) {
-                    open(Actions.open(mapUrl))
+                    open(mapUrl)
                 }
             }
         }
@@ -182,7 +182,7 @@ struct CardContent: View {
         if !list.isEmpty {
             FlowLayout(spacing: 10, lineSpacing: 10, centered: true) {
                 ForEach(list) { item in
-                    Button { open(Actions.open(item.url)) } label: {
+                    Button { open(item.url) } label: {
                         BrandIcon(key: item.id).fill(color).frame(width: 20, height: 20)
                             .frame(width: 46, height: 46)
                             .background(color.opacity(0.09))
@@ -533,7 +533,7 @@ struct CardScreen: View {
                         model.say(L("c.copied"))
                     } label: { Label(L("card.copyLink"), systemImage: "doc.on.doc") }
                     Button {
-                        if !Actions.open(url) { model.say(L("card.noApp")) }
+                        Actions.open(url) { model.say(L("card.noApp")) }
                     } label: { Label(L("card.openWeb"), systemImage: "safari") }
                     Button(role: .destructive) { confirmDelete = true } label: { Label(L("card.delete"), systemImage: "trash") }
                 } label: {

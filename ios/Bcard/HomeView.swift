@@ -170,6 +170,7 @@ private struct CardTile: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("cardTile")
 
             HStack(spacing: 8) {
                 PrimaryButton(title: L("home.share"), icon: "square.and.arrow.up", gradient: CardTheme.gradient(data.theme), action: onShare)

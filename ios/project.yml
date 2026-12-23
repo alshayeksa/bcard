@@ -44,6 +44,8 @@ targets:
         # فتح واتساب من البطاقة
         LSApplicationQueriesSchemes:
           - whatsapp
+          - tel
+          - mailto
         # خط تجوال (الملفات في Bcard/Fonts)
         UIAppFonts:
           - Tajawal-Light.ttf
@@ -68,3 +70,29 @@ targets:
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
+
+  # اختبار الواجهة على المحاكي: يسجّل حسابًا تجريبيًا في الخادم الحقيقي ثم يحذفه. يُشغَّل يدويًا فقط.
+  BcardUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - BcardUITests
+    dependencies:
+      - target: Bcard
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.bcard.uitests
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        TEST_TARGET_NAME: Bcard
+
+schemes:
+  BcardUI:
+    build:
+      targets:
+        Bcard: all
+        BcardUITests: [test]
+    test:
+      targets:
+        - BcardUITests

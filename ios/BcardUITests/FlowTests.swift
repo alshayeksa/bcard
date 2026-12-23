@@ -1,0 +1,165 @@
+import XCTest
+
+/// يجرّب التطبيق كما يستخدمه صاحبه، على الخادم الحقيقي بحساب تجريبي يُحذف في آخر الاختبار.
+/// المحاكي لغته الإنجليزية، فالتطبيق يبدأ بالإنجليزية.
+final class FlowTests: XCTestCase {
+    private let base = "https://bcard.alshaye.ai"
+    private var email = ""
+    private var password = ""
+
+    override func setUp() {
+        continueAfterFailure = false
+        let stamp = Int(Date().timeIntervalSince1970)
+        email = "test-ios-ui-\(stamp)@example.com"
+        password = "Tt-\(stamp)-pw"
+    }
+
+    /// إن توقف الاختبار قبل حذف الحساب من الواجهة، يُحذف هنا مباشرة من الخادم.
+    override func tearDown() {
+        let done = expectation(description: "cleanup")
+        Task {
+            await self.removeAccount()
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 40)
+    }
+
+    private func post(_ method: String, _ path: String, _ body: [String: Any], cookie: String?) async -> (Int, String?) {
+        var req = URLRequest(url: URL(string: base + path)!)
+        req.httpMethod = method
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(base, forHTTPHeaderField: "Origin")
+        req.httpShouldHandleCookies = false
+        if let cookie = cookie { req.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (_, response) = try? await URLSession.shared.data(for: req), let http = response as? HTTPURLResponse else { return (0, nil) }
+        let set = http.value(forHTTPHeaderField: "Set-Cookie") ?? ""
+        let sid = set.range(of: "sid=[0-9a-f]+", options: .regularExpression).map { String(set[$0]) }
+        return (http.statusCode, sid)
+    }
+
+    private func removeAccount() async {
+        let (status, sid) = await post("POST", "/api/auth/login", ["email": email, "password": password], cookie: nil)
+        guard status == 200, let sid = sid else {
+            print("cleanup: account already gone (login status \(status))")
+            return
+        }
+        let (deleted, _) = await post("DELETE", "/api/me", ["password": password], cookie: sid)
+        print("cleanup: account removed by the test itself, status \(deleted)")
+    }
+
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func need(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 20) {
+        if !element.waitForExistence(timeout: timeout) {
+            shot("missing-" + what)
+            XCTFail("not found: " + what)
+        }
+    }
+
+    func testSignupEditShareDelete() {
+        let app = XCUIApplication()
+        app.launch()
+
+        // إنشاء حساب
+        need(app.buttons["Create account"].firstMatch, "signup tab")
+        shot("01-auth")
+        app.buttons["Create account"].firstMatch.tap()
+        let name = app.textFields["Name"]
+        need(name, "name field")
+        name.tap()
+        name.typeText("Ios Tester")
+        let mail = app.textFields["Email"]
+        mail.tap()
+        mail.typeText(email)
+        let pass = app.secureTextFields["Password"]
+        pass.tap()
+        pass.typeText(password + "\n")
+
+        // الحساب الجديد يفتح محرّر بطاقته
+        need(app.navigationBars["Edit card"], "editor", timeout: 30)
+        shot("02-editor")
+        let job = app.textFields["Job title"]
+        need(job, "job title field")
+        job.tap()
+        job.typeText("Quality Engineer")
+        app.navigationBars["Edit card"].buttons["Save"].tap()
+
+        // القائمة تعرض البطاقة المحفوظة
+        let tile = app.buttons["cardTile"].firstMatch
+        need(tile, "card tile", timeout: 30)
+        sleep(1)
+        shot("03-home")
+        XCTAssertTrue(tile.label.contains("Ios Tester"), "tile shows the name: \(tile.label)")
+        XCTAssertTrue(tile.label.contains("Quality Engineer"), "tile shows the saved job title: \(tile.label)")
+        tile.tap()
+
+        // شاشة البطاقة ورمز QR
+        need(app.buttons["Save contact"], "card screen")
+        shot("04-card")
+        app.buttons["QR code"].firstMatch.tap()
+        need(app.staticTexts["Scan to open the card"], "qr sheet")
+        shot("05-qr")
+        app.buttons["Close"].firstMatch.tap()
+        sleep(1)
+
+        // حفظ جهة الاتصال: معاينة النظام لملف vCard
+        app.buttons["Save contact"].tap()
+        sleep(6)
+        shot("06-contact")
+        for label in ["Done", "Close", "Cancel"] {
+            let button = app.buttons[label].firstMatch
+            if button.exists && button.isHittable {
+                button.tap()
+                break
+            }
+        }
+        sleep(1)
+        if !app.buttons["Save contact"].isHittable { app.swipeDown(velocity: .fast) }
+        need(app.buttons["Save contact"], "card screen after contact preview")
+        shot("07-after-contact")
+
+        // رجوع، ثم الإعدادات وتغيير اللغة
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        need(app.buttons["cardTile"].firstMatch, "home after back")
+        app.tabBars.buttons["Settings"].tap()
+        need(app.staticTexts["Account"], "settings")
+        shot("08-settings")
+        app.buttons["العربية"].firstMatch.tap()
+        need(app.staticTexts["الحساب"], "arabic settings")
+        shot("09-settings-ar")
+
+        // البطاقات بالعربية: الأشرطة تتبع اللغة الجديدة
+        app.tabBars.buttons["بطاقاتي"].tap()
+        need(app.buttons["cardTile"].firstMatch, "home in arabic")
+        app.buttons["cardTile"].firstMatch.tap()
+        need(app.buttons["Save contact"], "card screen in arabic app")
+        shot("10-card-ar-app")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        need(app.buttons["cardTile"].firstMatch, "home after back in arabic")
+
+        // حذف الحساب
+        app.tabBars.buttons["الإعدادات"].tap()
+        need(app.staticTexts["الحساب"], "arabic settings again")
+        app.swipeUp()
+        let delete = app.buttons["حذف الحساب"].firstMatch
+        need(delete, "delete row")
+        delete.tap()
+        let confirm = app.secureTextFields["كلمة المرور"]
+        need(confirm, "delete sheet")
+        shot("11-delete-sheet")
+        confirm.tap()
+        confirm.typeText(password + "\n")
+
+        // العودة إلى شاشة الدخول، والنافذة أُغلقت
+        need(app.staticTexts["مرحباً بعودتك"], "auth after delete", timeout: 30)
+        sleep(2)
+        shot("12-after-delete")
+        XCTAssertTrue(app.buttons["إنشاء حساب"].firstMatch.isHittable, "the delete sheet is gone and the auth screen is usable")
+    }
+}

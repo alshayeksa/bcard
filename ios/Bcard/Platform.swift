@@ -87,15 +87,17 @@ enum ImagePrep {
 
 /// فتح التطبيقات الأخرى والنسخ والملفات المؤقتة للمشاركة.
 enum Actions {
+    /// يفتح الرابط في تطبيقه (هاتف، بريد، متصفح)، وينادي onFail إن لم يفتحه النظام.
     @MainActor
-    static func open(_ string: String) -> Bool {
-        guard let url = URL(string: string), UIApplication.shared.canOpenURL(url) || url.scheme == "https" || url.scheme == "http" else { return false }
-        UIApplication.shared.open(url)
-        return true
+    static func open(_ string: String, onFail: @escaping () -> Void) {
+        guard let url = URL(string: string) else {
+            onFail()
+            return
+        }
+        UIApplication.shared.open(url, options: [:]) { ok in
+            if !ok { onFail() }
+        }
     }
-
-    @MainActor static func dial(_ phone: String) -> Bool { open(CardRules.telUrl(phone)) }
-    @MainActor static func mail(_ email: String) -> Bool { open("mailto:" + email) }
 
     static func copy(_ text: String) {
         UIPasteboard.general.string = text

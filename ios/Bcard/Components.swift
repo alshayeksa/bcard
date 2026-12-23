@@ -140,12 +140,17 @@ struct Field: View {
                 .onSubmit { onSubmit?() }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .accessibilityLabel(label)
         } else if lines > 1 {
-            TextField("", text: $text, axis: .vertical)
+            // محرّر النص يترك هامشًا فوق السطر الأول، فلا تُقصّ الهمزات والنقاط العالية في خط تجوال
+            TextEditor(text: $text)
                 .tj(16)
-                .lineLimit(lines...(lines + 3))
+                .scrollContentBackground(.hidden)
                 .focused($focused)
-                .padding(.vertical, 12)
+                .frame(minHeight: CGFloat(lines) * 26 + 18)
+                .padding(.horizontal, -5)
+                .padding(.vertical, 4)
+                .accessibilityLabel(label)
         } else {
             TextField("", text: $text)
                 .tj(16)
@@ -155,6 +160,7 @@ struct Field: View {
                 .onSubmit { onSubmit?() }
                 .textInputAutocapitalization(kind == .text && !ltr && !secure ? .sentences : .never)
                 .autocorrectionDisabled(kind != .text || secure)
+                .accessibilityLabel(label)
         }
     }
 }

@@ -123,3 +123,61 @@ jobs:
           name: build-logs
           path: ios/build-*.log
           retention-days: 7
+
+  # اختبار الواجهة على المحاكي ضد الخادم الحقيقي (حساب تجريبي يُنشأ ويُحذف). يدوي فقط: Actions ← iOS build ← Run workflow
+  ui:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Pick a simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "
+          import json, re, sys
+          data = json.load(sys.stdin)['devices']
+          pick = None
+          for runtime in sorted(data):
+              if 'iOS' not in runtime:
+                  continue
+              for d in data[runtime]:
+                  if d.get('isAvailable') and re.fullmatch(r'iPhone \\d+( Pro)?', d['name']):
+                      pick = d
+          print(pick['udid'] if pick else '')
+          ")
+          if [ -z "$udid" ]; then echo "no iPhone simulator found"; exit 1; fi
+          echo "SIM=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: UI flow test
+        run: |
+          set -o pipefail
+          xcodebuild -project Bcard.xcodeproj -scheme BcardUI \
+            -destination "id=$SIM" -derivedDataPath build/dd -resultBundlePath build/ui.xcresult test 2>&1 | tee build-ui.log | xcbeautify --quiet
+
+      - name: Export screenshots
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path ui-shots || true
+          ls -la ui-shots || true
+          grep -h "cleanup:" build-ui.log || true
+
+      - name: Upload UI test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test
+          path: |
+            ios/ui-shots
+            ios/build-ui.log
+          retention-days: 14
