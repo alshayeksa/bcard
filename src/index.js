@@ -1,0 +1,579 @@
+import qrcode from 'qrcode-generator';
+import { sanitizeCard, validateCard, renderCard, emptyCard, hasLang, tr, esc, normUrl, socialUrl, THEMES, SOCIALS } from '../public/js/card-core.js';
+import { buildVCard } from './vcard.js';
+
+const SESSION_DAYS = 30;
+const MAX_CARDS = 10;
+const MAX_CONTACTS = 1000;
+const MAX_IMAGE_BYTES = 400 * 1024;
+const PBKDF2_ITER = 100000;
+const RESERVED = new Set(['app', 'api', 'img', 'css', 'js', 'login', 'signup', 'logout', 'admin', 'card', 'cards', 'assets', 'static', 'www', 'about', 'help', 'support', 'pricing', 'terms', 'privacy', 'contact', 'contacts', 'index', 'home', 'dashboard', 'settings', 'new', 'edit', 'null', 'undefined', 'bcard', 'vcard', 'qr', 'root', 'test', 'demo']);
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]{2,}$/;
+const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
+
+class HttpError extends Error {
+  constructor(status, code, extra) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.extra = extra;
+  }
+}
+
+const now = () => Math.floor(Date.now() / 1000);
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const randHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
+
+function secure(headers = {}) {
+  return {
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'x-frame-options': 'DENY',
+    'strict-transport-security': 'max-age=31536000; includeSubDomains',
+    ...headers,
+  };
+}
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), { status, headers: secure({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }) });
+}
+
+function html(body, status = 200, headers = {}) {
+  return new Response(body, { status, headers: secure({ 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': CSP, ...headers }) });
+}
+
+async function readJson(request, maxBytes = 64 * 1024) {
+  if (!(request.headers.get('content-type') || '').toLowerCase().includes('application/json')) throw new HttpError(415, 'json_required');
+  const buf = await request.arrayBuffer();
+  if (buf.byteLength > maxBytes) throw new HttpError(413, 'too_large');
+  try {
+    const v = JSON.parse(new TextDecoder().decode(buf));
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not object');
+    return v;
+  } catch {
+    throw new HttpError(400, 'bad_json');
+  }
+}
+
+async function sha256Hex(s) {
+  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+}
+
+async function hashPassword(password, saltHex) {
+  const salt = new Uint8Array(saltHex.match(/../g).map((h) => parseInt(h, 16)));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITER }, key, 256));
+}
+
+function safeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+
+function getCookie(request, name) {
+  const m = (request.headers.get('cookie') || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
+  return m ? m[1] : '';
+}
+
+function sessionCookie(value, maxAge) {
+  return `sid=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+async function getUser(request, env) {
+  const sid = getCookie(request, 'sid');
+  if (!/^[a-f0-9]{64}$/.test(sid)) return null;
+  const id = await sha256Hex(sid);
+  const u = await env.DB.prepare('SELECT u.id, u.email, u.name, u.lang, u.pass_hash, u.pass_salt, s.id AS sid FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ?').bind(id, now()).first();
+  return u || null;
+}
+
+async function createSession(env, userId) {
+  const sid = randHex(32);
+  await env.DB.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').bind(await sha256Hex(sid), userId, now() + SESSION_DAYS * 86400, now()).run();
+  return sessionCookie(sid, SESSION_DAYS * 86400);
+}
+
+// Fixed-window counter. Returns true while the caller is within the limit.
+async function allow(env, key, max, windowSec) {
+  const t = now();
+  const row = await env.DB.prepare('INSERT INTO rate (k, n, reset_at) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = CASE WHEN reset_at < ? THEN 1 ELSE n + 1 END, reset_at = CASE WHEN reset_at < ? THEN ? ELSE reset_at END RETURNING n')
+    .bind(key, t + windowSec, t, t, t + windowSec).first();
+  return row.n <= max;
+}
+
+const clientIp = (request) => request.headers.get('cf-connecting-ip') || 'local';
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, lang: u.lang });
+
+function slugify(s) {
+  return String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '');
+}
+
+async function freeSlug(env, ...candidates) {
+  for (const c of candidates) {
+    const s = slugify(c);
+    if (SLUG_RE.test(s) && !RESERVED.has(s)) {
+      const hit = await env.DB.prepare('SELECT 1 AS x FROM cards WHERE slug = ?').bind(s).first();
+      if (!hit) return s;
+    }
+  }
+  const base = candidates.map(slugify).find((s) => s.length >= 2 && !RESERVED.has(s)) || 'card';
+  for (let i = 0; i < 6; i++) {
+    const s = base.slice(0, 22) + '-' + randHex(2);
+    const hit = await env.DB.prepare('SELECT 1 AS x FROM cards WHERE slug = ?').bind(s).first();
+    if (!hit) return s;
+  }
+  return 'card-' + randHex(6);
+}
+
+function cardOut(row) {
+  let data;
+  try {
+    data = sanitizeCard(JSON.parse(row.data));
+  } catch {
+    data = emptyCard();
+  }
+  return { id: row.id, slug: row.slug, data, views: row.views, saves: row.saves, contacts: row.contacts || 0, createdAt: row.created_at, updatedAt: row.updated_at };
+}
+
+function isLatin(s) {
+  return !/[\u0600-\u06FF]/.test(s);
+}
+
+async function createCard(env, user, seed) {
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM cards WHERE user_id = ?').bind(user.id).first();
+  if (count.n >= MAX_CARDS) throw new HttpError(409, 'card_limit');
+  const data = emptyCard();
+  const name = String(user.name || '').trim();
+  if (isLatin(name)) data.name.en = name; else data.name.ar = name;
+  data.defLang = user.lang === 'en' ? 'en' : 'ar';
+  data.emails = [{ v: user.email, type: 'work' }];
+  const clean = sanitizeCard({ ...data, ...(seed || {}) });
+  const id = crypto.randomUUID();
+  const t = now();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const slug = await freeSlug(env, clean.name.en, user.email.split('@')[0]);
+    try {
+      await env.DB.prepare('INSERT INTO cards (id, user_id, slug, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(id, user.id, slug, JSON.stringify(clean), t, t).run();
+      return { id, slug, data: clean, views: 0, saves: 0, contacts: 0, createdAt: t, updatedAt: t };
+    } catch (e) {
+      if (!/UNIQUE/i.test(String(e && e.message))) throw e;
+    }
+  }
+  throw new HttpError(500, 'slug_failed');
+}
+
+function sniffImage(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+  return '';
+}
+
+/* ---------------------------------- API ---------------------------------- */
+
+async function handleApi(request, env, ctx, url) {
+  const method = request.method;
+  const p = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
+  const route = method + ' /' + p.join('/');
+
+  if (method !== 'GET' && method !== 'HEAD') {
+    if (request.headers.get('origin') !== url.origin) throw new HttpError(403, 'bad_origin');
+  }
+
+  /* Public: visitor leaves their details for the card owner. */
+  if (method === 'POST' && p[0] === 'public' && p[2] === 'contact' && p.length === 3) {
+    const card = await env.DB.prepare('SELECT id, user_id FROM cards WHERE slug = ?').bind(p[1]).first();
+    if (!card) throw new HttpError(404, 'not_found');
+    const b = await readJson(request, 8 * 1024);
+    const s = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, max) : '');
+    const c = { name: s(b.name, 80), phone: s(b.phone, 30), email: s(b.email, 120).toLowerCase(), company: s(b.company, 100), note: s(b.note, 300) };
+    if (c.name.length < 2) throw new HttpError(400, 'name_required');
+    if (!c.phone && !c.email) throw new HttpError(400, 'phone_or_email');
+    if (c.phone && (!/^\+?[\d\s().-]+$/.test(c.phone) || c.phone.replace(/\D/g, '').length < 5)) throw new HttpError(400, 'phone_invalid');
+    if (c.email && !EMAIL_RE.test(c.email)) throw new HttpError(400, 'email_invalid');
+    if (!(await allow(env, `ex:${clientIp(request)}:${card.id}`, 5, 3600))) throw new HttpError(429, 'rate_limited');
+    const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM contacts WHERE user_id = ?').bind(card.user_id).first();
+    if (total.n >= MAX_CONTACTS) throw new HttpError(429, 'rate_limited');
+    await env.DB.prepare('INSERT INTO contacts (id, card_id, user_id, name, phone, email, company, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), card.id, card.user_id, c.name, c.phone, c.email, c.company, c.note, now()).run();
+    return json({ ok: true }, 201);
+  }
+
+  if (route === 'POST /auth/signup') {
+    const b = await readJson(request);
+    const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim() : '';
+    const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    const password = typeof b.password === 'string' ? b.password : '';
+    const lang = b.lang === 'en' ? 'en' : 'ar';
+    if (name.length < 2 || name.length > 80) throw new HttpError(400, 'name_invalid');
+    if (!EMAIL_RE.test(email) || email.length > 120) throw new HttpError(400, 'email_invalid');
+    if (password.length < 8 || password.length > 200) throw new HttpError(400, 'password_short');
+    if (!(await allow(env, 'su:' + clientIp(request), 10, 3600))) throw new HttpError(429, 'rate_limited');
+    const exists = await env.DB.prepare('SELECT 1 AS x FROM users WHERE email = ?').bind(email).first();
+    if (exists) throw new HttpError(409, 'email_taken');
+    const salt = randHex(16);
+    const user = { id: crypto.randomUUID(), email, name, lang };
+    try {
+      await env.DB.prepare('INSERT INTO users (id, email, name, pass_hash, pass_salt, lang, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(user.id, email, name, await hashPassword(password, salt), salt, lang, now()).run();
+    } catch (e) {
+      if (/UNIQUE/i.test(String(e && e.message))) throw new HttpError(409, 'email_taken');
+      throw e;
+    }
+    const card = await createCard(env, user);
+    return json({ user, card }, 201, { 'set-cookie': await createSession(env, user.id) });
+  }
+
+  if (route === 'POST /auth/login') {
+    const b = await readJson(request);
+    const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    const password = typeof b.password === 'string' ? b.password : '';
+    if (!email || !password) throw new HttpError(400, 'bad_credentials');
+    const okIp = await allow(env, 'li:' + clientIp(request), 40, 600);
+    const okEmail = await allow(env, 'le:' + email.slice(0, 120), 10, 600);
+    if (!okIp || !okEmail) throw new HttpError(429, 'rate_limited');
+    const u = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+    // Hash even when the user is unknown so timing does not reveal which emails exist.
+    const hash = await hashPassword(password.slice(0, 200), u ? u.pass_salt : '00000000000000000000000000000000');
+    if (!u || !safeEqual(hash, u.pass_hash)) throw new HttpError(401, 'bad_credentials');
+    await env.DB.prepare('DELETE FROM rate WHERE k = ?').bind('le:' + email.slice(0, 120)).run();
+    return json({ user: publicUser(u) }, 200, { 'set-cookie': await createSession(env, u.id) });
+  }
+
+  if (route === 'POST /auth/logout') {
+    const sid = getCookie(request, 'sid');
+    if (/^[a-f0-9]{64}$/.test(sid)) await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(await sha256Hex(sid)).run();
+    return json({ ok: true }, 200, { 'set-cookie': sessionCookie('', 0) });
+  }
+
+  /* Everything below needs a signed-in user. */
+  const user = await getUser(request, env);
+  if (!user) throw new HttpError(401, 'unauthorized');
+
+  if (route === 'GET /me') return json({ user: publicUser(user) });
+
+  if (route === 'PATCH /me') {
+    const b = await readJson(request);
+    const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim() : user.name;
+    const lang = b.lang === 'en' || b.lang === 'ar' ? b.lang : user.lang;
+    if (name.length < 2 || name.length > 80) throw new HttpError(400, 'name_invalid');
+    await env.DB.prepare('UPDATE users SET name = ?, lang = ? WHERE id = ?').bind(name, lang, user.id).run();
+    return json({ user: { ...publicUser(user), name, lang } });
+  }
+
+  if (route === 'POST /me/password') {
+    const b = await readJson(request);
+    const current = typeof b.current === 'string' ? b.current : '';
+    const next = typeof b.next === 'string' ? b.next : '';
+    if (!(await allow(env, 'pw:' + user.id, 10, 600))) throw new HttpError(429, 'rate_limited');
+    if (!safeEqual(await hashPassword(current.slice(0, 200), user.pass_salt), user.pass_hash)) throw new HttpError(403, 'wrong_password');
+    if (next.length < 8 || next.length > 200) throw new HttpError(400, 'password_short');
+    const salt = randHex(16);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET pass_hash = ?, pass_salt = ? WHERE id = ?').bind(await hashPassword(next, salt), salt, user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').bind(user.id, user.sid),
+    ]);
+    return json({ ok: true });
+  }
+
+  if (route === 'DELETE /me') {
+    const b = await readJson(request);
+    if (!(await allow(env, 'pw:' + user.id, 10, 600))) throw new HttpError(429, 'rate_limited');
+    if (!safeEqual(await hashPassword(String(b.password || '').slice(0, 200), user.pass_salt), user.pass_hash)) throw new HttpError(403, 'wrong_password');
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM images WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM contacts WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM cards WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
+    ]);
+    return json({ ok: true }, 200, { 'set-cookie': sessionCookie('', 0) });
+  }
+
+  if (route === 'GET /cards') {
+    const rs = await env.DB.prepare('SELECT c.*, (SELECT COUNT(*) FROM contacts x WHERE x.card_id = c.id) AS contacts FROM cards c WHERE c.user_id = ? ORDER BY c.created_at ASC').bind(user.id).all();
+    return json({ cards: rs.results.map(cardOut), max: MAX_CARDS });
+  }
+
+  if (route === 'POST /cards') {
+    return json({ card: await createCard(env, user) }, 201);
+  }
+
+  if (route === 'GET /slug-check') {
+    const slug = (url.searchParams.get('slug') || '').toLowerCase();
+    if (!SLUG_RE.test(slug)) return json({ ok: false, reason: 'slug_invalid' });
+    if (RESERVED.has(slug)) return json({ ok: false, reason: 'slug_taken' });
+    const hit = await env.DB.prepare('SELECT id FROM cards WHERE slug = ?').bind(slug).first();
+    return json(hit && hit.id !== url.searchParams.get('id') ? { ok: false, reason: 'slug_taken' } : { ok: true });
+  }
+
+  if (p[0] === 'cards' && p[1]) {
+    const row = await env.DB.prepare('SELECT * FROM cards WHERE id = ? AND user_id = ?').bind(p[1], user.id).first();
+    if (!row) throw new HttpError(404, 'not_found');
+
+    if (method === 'GET' && p.length === 2) return json({ card: cardOut(row) });
+
+    if (method === 'PUT' && p.length === 2) {
+      const b = await readJson(request, 64 * 1024);
+      const data = sanitizeCard(b.data);
+      const errors = validateCard(data);
+      if (errors.length) throw new HttpError(400, 'invalid_card', { errors });
+      const slug = typeof b.slug === 'string' ? b.slug.trim().toLowerCase() : row.slug;
+      if (!SLUG_RE.test(slug)) throw new HttpError(400, 'slug_invalid');
+      if (slug !== row.slug && RESERVED.has(slug)) throw new HttpError(409, 'slug_taken');
+      const t = now();
+      try {
+        await env.DB.prepare('UPDATE cards SET slug = ?, data = ?, updated_at = ? WHERE id = ? AND user_id = ?').bind(slug, JSON.stringify(data), t, row.id, user.id).run();
+      } catch (e) {
+        if (/UNIQUE/i.test(String(e && e.message))) throw new HttpError(409, 'slug_taken');
+        throw e;
+      }
+      const keep = [data.photo, data.logo].filter(Boolean).map((s) => s.slice(5));
+      ctx.waitUntil(env.DB.prepare(`DELETE FROM images WHERE card_id = ? AND id NOT IN (${keep.map(() => '?').join(',') || "''"})`).bind(row.id, ...keep).run());
+      return json({ card: cardOut({ ...row, slug, data: JSON.stringify(data), updated_at: t }) });
+    }
+
+    if (method === 'DELETE' && p.length === 2) {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM images WHERE card_id = ?').bind(row.id),
+        env.DB.prepare('DELETE FROM contacts WHERE card_id = ?').bind(row.id),
+        env.DB.prepare('DELETE FROM cards WHERE id = ? AND user_id = ?').bind(row.id, user.id),
+      ]);
+      return json({ ok: true });
+    }
+
+    if (method === 'POST' && p[2] === 'image' && p.length === 3) {
+      const b = await readJson(request, 700 * 1024);
+      const kind = b.kind === 'logo' ? 'logo' : b.kind === 'photo' ? 'photo' : '';
+      const m = typeof b.dataUrl === 'string' ? b.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+=*)$/) : null;
+      if (!kind || !m) throw new HttpError(400, 'image_invalid');
+      let bytes;
+      try {
+        bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+      } catch {
+        throw new HttpError(400, 'image_invalid');
+      }
+      if (bytes.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'image_too_large');
+      const mime = sniffImage(bytes);
+      if (!mime || mime !== m[1]) throw new HttpError(400, 'image_invalid');
+      if (!(await allow(env, 'im:' + user.id, 60, 3600))) throw new HttpError(429, 'rate_limited');
+      const saved = cardOut(row).data;
+      const keep = [saved.photo, saved.logo].filter(Boolean).map((s) => s.slice(5));
+      const id = randHex(16);
+      await env.DB.batch([
+        env.DB.prepare(`DELETE FROM images WHERE card_id = ? AND kind = ? AND id NOT IN (${keep.map(() => '?').join(',') || "''"})`).bind(row.id, kind, ...keep),
+        env.DB.prepare('INSERT INTO images (id, user_id, card_id, kind, mime, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, user.id, row.id, kind, mime, bytes.buffer, now()),
+      ]);
+      return json({ url: '/img/' + id }, 201);
+    }
+  }
+
+  if (route === 'GET /contacts') {
+    const rs = await env.DB.prepare('SELECT x.id, x.card_id AS cardId, x.name, x.phone, x.email, x.company, x.note, x.created_at AS createdAt, c.slug FROM contacts x LEFT JOIN cards c ON c.id = x.card_id WHERE x.user_id = ? ORDER BY x.created_at DESC LIMIT 1000').bind(user.id).all();
+    return json({ contacts: rs.results });
+  }
+
+  if (method === 'DELETE' && p[0] === 'contacts' && p[1] && p.length === 2) {
+    const r = await env.DB.prepare('DELETE FROM contacts WHERE id = ? AND user_id = ?').bind(p[1], user.id).run();
+    if (!r.meta.changes) throw new HttpError(404, 'not_found');
+    return json({ ok: true });
+  }
+
+  throw new HttpError(404, 'not_found');
+}
+
+/* ------------------------------ Public pages ------------------------------ */
+
+const PAGE_TEXT = {
+  ar: {
+    make: 'أنشئ بطاقتك الرقمية مجاناً', qrTitle: 'امسح الرمز لفتح البطاقة', copy: 'نسخ الرابط', dlQr: 'تنزيل الرمز', close: 'إغلاق',
+    exTitle: 'شارك بياناتك مع', exHint: 'ستصل بياناتك إلى صاحب البطاقة مباشرة.', fName: 'الاسم', fPhone: 'الجوال', fEmail: 'البريد الإلكتروني', fCompany: 'الشركة', fNote: 'ملاحظة', send: 'إرسال',
+    nfTitle: 'البطاقة غير موجودة', nfBody: 'قد يكون الرابط خاطئاً أو أن صاحب البطاقة حذفها.', nfCta: 'الصفحة الرئيسية', card: 'بطاقة أعمال رقمية',
+  },
+  en: {
+    make: 'Create your free digital card', qrTitle: 'Scan to open this card', copy: 'Copy link', dlQr: 'Download QR', close: 'Close',
+    exTitle: 'Share your details with', exHint: 'Your details go straight to the card owner.', fName: 'Name', fPhone: 'Mobile', fEmail: 'Email', fCompany: 'Company', fNote: 'Note', send: 'Send',
+    nfTitle: 'Card not found', nfBody: 'The link may be wrong, or the owner removed this card.', nfCta: 'Go to homepage', card: 'Digital business card',
+  },
+};
+
+const FONT_LINKS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">';
+
+function pickLang(request, url, data) {
+  const q = url.searchParams.get('lang');
+  if (q === 'ar' || q === 'en') return q;
+  const first = (request.headers.get('accept-language') || '').split(',')[0].trim().slice(0, 2).toLowerCase();
+  if ((first === 'ar' || first === 'en') && hasLang(data, first)) return first;
+  if (hasLang(data, data.defLang)) return data.defLang;
+  return hasLang(data, 'en') ? 'en' : 'ar';
+}
+
+function notFoundPage(request) {
+  const lang = /^ar/i.test(request.headers.get('accept-language') || 'ar') ? 'ar' : 'en';
+  const T = PAGE_TEXT[lang];
+  return html(`<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${T.nfTitle} · bcard</title>${FONT_LINKS}<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/card.css"></head><body class="bc-page"><main class="bc-nf"><div class="bc-nf-code">404</div><h1>${T.nfTitle}</h1><p>${T.nfBody}</p><a class="bc-btn bc-btn-primary" href="/">${T.nfCta}</a></main></body></html>`, 404);
+}
+
+function cardPage(request, url, row, data, lang) {
+  const T = PAGE_TEXT[lang];
+  const origin = url.origin;
+  const cardUrl = `${origin}/${row.slug}`;
+  const name = tr(data, 'name', lang);
+  const title = tr(data, 'title', lang);
+  const company = tr(data, 'company', lang);
+  const desc = [title, company].filter(Boolean).join(' · ') || T.card;
+  const [c1, c2] = THEMES[data.theme] || THEMES.emerald;
+  const ogImage = origin + (data.photo || '/og.png');
+  const both = hasLang(data, 'ar') && hasLang(data, 'en');
+  const sameAs = Object.keys(SOCIALS).map((k) => socialUrl(k, data.socials[k])).concat(data.links.map((l) => normUrl(l.v))).filter(Boolean);
+  const ld = { '@context': 'https://schema.org', '@type': 'Person', name, jobTitle: title || undefined, worksFor: company ? { '@type': 'Organization', name: company } : undefined, url: cardUrl, image: data.photo ? origin + data.photo : undefined, sameAs: sameAs.length ? sameAs : undefined };
+  const field = (id, label, type, extra = '') => `<label class="bc-f"><span>${label}</span><input id="ex-${id}" name="${id}" type="${type}" ${extra}></label>`;
+  return html(`<!doctype html>
+<html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${esc(name)}${desc ? ' — ' + esc(desc) : ''}</title>
+<meta name="description" content="${esc(name)} — ${esc(desc)}">
+<meta name="theme-color" content="${c1}">
+<link rel="canonical" href="${esc(cardUrl)}">
+${both ? `<link rel="alternate" hreflang="ar" href="${esc(cardUrl)}?lang=ar"><link rel="alternate" hreflang="en" href="${esc(cardUrl)}?lang=en">` : ''}
+<meta property="og:type" content="profile">
+<meta property="og:site_name" content="bcard">
+<meta property="og:title" content="${esc(name)}">
+<meta property="og:description" content="${esc(desc)}">
+<meta property="og:url" content="${esc(cardUrl)}">
+<meta property="og:image" content="${esc(ogImage)}">
+<meta property="og:locale" content="${lang === 'ar' ? 'ar_SA' : 'en_US'}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${esc(name)}">
+<meta name="twitter:description" content="${esc(desc)}">
+<meta name="twitter:image" content="${esc(ogImage)}">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+${FONT_LINKS}
+<link rel="stylesheet" href="/css/card.css">
+<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
+</head>
+<body class="bc-page" style="--c1:${c1};--c2:${c2}" data-slug="${esc(row.slug)}" data-url="${esc(cardUrl)}" data-name="${esc(name)}" data-lang="${lang}">
+<main class="bc-wrap">
+${renderCard(data, lang, { slug: row.slug })}
+<a class="bc-foot" href="/?ref=card">${T.make} · <b>bcard</b></a>
+</main>
+<dialog class="bc-dlg" id="qr-dlg" aria-labelledby="qr-h">
+<button type="button" class="bc-x" data-close aria-label="${T.close}">&times;</button>
+<h2 id="qr-h">${T.qrTitle}</h2>
+<img class="bc-qr" src="/${esc(row.slug)}/qr.svg" alt="QR" width="240" height="240" loading="lazy">
+<p class="bc-link" dir="ltr">${esc(cardUrl.replace(/^https?:\/\//, ''))}</p>
+<div class="bc-dlg-actions">
+<button type="button" class="bc-btn bc-btn-primary" data-act="copy">${T.copy}</button>
+<a class="bc-btn bc-btn-ghost" href="/${esc(row.slug)}/qr.svg?download=1" download="${esc(row.slug)}-qr.svg">${T.dlQr}</a>
+</div>
+</dialog>
+<dialog class="bc-dlg" id="ex-dlg" aria-labelledby="ex-h">
+<button type="button" class="bc-x" data-close aria-label="${T.close}">&times;</button>
+<h2 id="ex-h">${T.exTitle} ${esc(name)}</h2>
+<p class="bc-hint">${T.exHint}</p>
+<form id="ex-form" novalidate>
+${field('name', T.fName, 'text', 'required maxlength="80" autocomplete="name"')}
+${field('phone', T.fPhone, 'tel', 'maxlength="30" autocomplete="tel" dir="ltr" inputmode="tel"')}
+${field('email', T.fEmail, 'email', 'maxlength="120" autocomplete="email" dir="ltr"')}
+${field('company', T.fCompany, 'text', 'maxlength="100" autocomplete="organization"')}
+${field('note', T.fNote, 'text', 'maxlength="300"')}
+<p class="bc-err" id="ex-err" role="alert" hidden></p>
+<button type="submit" class="bc-btn bc-btn-primary bc-block">${T.send}</button>
+</form>
+</dialog>
+<div class="bc-toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/js/card-page.js"></script>
+</body>
+</html>`);
+}
+
+function qrSvg(textValue) {
+  const qr = qrcode(0, 'M');
+  qr.addData(textValue);
+  qr.make();
+  const n = qr.getModuleCount();
+  const q = 4; // quiet zone
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
+  const size = n + q * 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size * 10}" height="${size * 10}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#0b0f14"/></svg>`;
+}
+
+async function handlePublic(request, env, ctx, url) {
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: secure({ allow: 'GET, HEAD' }) });
+
+  if (parts[0] === 'img' && parts.length === 2 && /^[a-f0-9]{32}$/.test(parts[1])) {
+    const img = await env.DB.prepare('SELECT mime, data FROM images WHERE id = ?').bind(parts[1]).first();
+    if (!img) return new Response('Not found', { status: 404, headers: secure() });
+    return new Response(new Uint8Array(img.data), { headers: secure({ 'content-type': img.mime, 'cache-control': 'public, max-age=31536000, immutable' }) });
+  }
+
+  if (parts.length === 1 && (parts[0] === 'login' || parts[0] === 'signup')) {
+    return Response.redirect(url.origin + '/app#' + parts[0], 302);
+  }
+
+  const slug = (parts[0] || '').toLowerCase();
+  if (!SLUG_RE.test(slug) || parts.length > 2) return notFoundPage(request);
+  const row = await env.DB.prepare('SELECT * FROM cards WHERE slug = ?').bind(slug).first();
+  if (!row) return notFoundPage(request);
+  const data = cardOut(row).data;
+  const lang = pickLang(request, url, data);
+
+  if (parts.length === 1) {
+    if (parts[0] !== slug) return Response.redirect(url.origin + '/' + slug + url.search, 301);
+    const ua = request.headers.get('user-agent') || '';
+    if (request.method === 'GET' && !/bot|crawl|spider|preview|facebookexternalhit|whatsapp|slurp|curl|wget/i.test(ua)) {
+      ctx.waitUntil((async () => {
+        const viewer = await getUser(request, env);
+        if (!viewer || viewer.id !== row.user_id) await env.DB.prepare('UPDATE cards SET views = views + 1 WHERE id = ?').bind(row.id).run();
+      })());
+    }
+    return cardPage(request, url, row, data, lang);
+  }
+
+  if (parts[1] === 'vcard.vcf') {
+    let photo = null;
+    if (data.photo) {
+      const img = await env.DB.prepare('SELECT mime, data FROM images WHERE id = ?').bind(data.photo.slice(5)).first();
+      if (img && img.mime === 'image/jpeg') photo = new Uint8Array(img.data);
+    }
+    const vcf = buildVCard(data, lang, `${url.origin}/${slug}`, photo);
+    if (request.method === 'GET') ctx.waitUntil(env.DB.prepare('UPDATE cards SET saves = saves + 1 WHERE id = ?').bind(row.id).run());
+    return new Response(vcf, { headers: secure({ 'content-type': 'text/vcard; charset=utf-8', 'content-disposition': `attachment; filename="${slug}.vcf"`, 'cache-control': 'no-store' }) });
+  }
+
+  if (parts[1] === 'qr.svg') {
+    const headers = { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=3600', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" };
+    if (url.searchParams.get('download')) headers['content-disposition'] = `attachment; filename="${slug}-qr.svg"`;
+    return new Response(qrSvg(`${url.origin}/${slug}`), { headers: secure(headers) });
+  }
+
+  return notFoundPage(request);
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const isApi = url.pathname === '/api' || url.pathname.startsWith('/api/');
+    try {
+      if (Math.random() < 0.02) {
+        ctx.waitUntil(env.DB.batch([
+          env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now()),
+          env.DB.prepare('DELETE FROM rate WHERE reset_at < ?').bind(now()),
+        ]));
+      }
+      return isApi ? await handleApi(request, env, ctx, url) : await handlePublic(request, env, ctx, url);
+    } catch (e) {
+      if (e instanceof HttpError) {
+        return isApi ? json({ error: e.code, ...(e.extra || {}) }, e.status) : new Response(e.code, { status: e.status, headers: secure() });
+      }
+      console.error('unhandled', url.pathname, e && e.stack ? e.stack : e);
+      return isApi ? json({ error: 'server_error' }, 500) : new Response('Server error', { status: 500, headers: secure() });
+    }
+  },
+};
