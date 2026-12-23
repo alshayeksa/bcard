@@ -15,7 +15,7 @@ const demo = sanitizeCard({
   theme: 'emerald',
 });
 
-const FEATS = [['languages', 'f1'], ['user-plus', 'f2'], ['qr-code', 'f3'], ['contact', 'f4'], ['smartphone', 'f5'], ['chart-column', 'f6']];
+const FEATS = [['languages', 'f1'], ['user-plus', 'f2'], ['qr-code', 'f3'], ['image', 'f4'], ['smartphone', 'f5'], ['chart-column', 'f6']];
 
 function render() {
   applyI18n();

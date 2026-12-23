@@ -261,7 +261,6 @@ ${both ? `<a class="bc-btn bc-btn-ghost" data-act="save" href="${base}/vcard.vcf
 <button type="button" class="bc-btn bc-btn-ghost" data-act="share-card">${icon('share-2', 19)}<span>${T.shareCard}</span></button>
 <button type="button" class="bc-btn bc-btn-ghost" data-act="png">${icon('image', 19)}<span>${T.png}</span></button>
 <button type="button" class="bc-btn bc-btn-ghost" data-act="share">${icon('link', 19)}<span>${T.shareLink}</span></button>
-<button type="button" class="bc-btn bc-btn-ghost" data-act="exchange">${icon('contact', 19)}<span>${T.exchange}</span></button>
 </div>
 <p class="bc-msg" role="status"></p>
 </div>

@@ -164,7 +164,7 @@ function shell(active, inner, extraBar = '') {
   document.body.classList.add('has-tabbar');
   const link = (id, ic, key) => `<a class="nav-link${active === id ? ' on' : ''}" href="#${id}">${icon(ic, 18)}<span>${esc(t(key))}</span></a>`;
   root.innerHTML = `<header class="nav solid"><div class="wrap nav-in">${logoHtml}
-      <nav class="nav-links app-links">${link('cards', 'contact', 'app.cards')}${link('contacts', 'users', 'app.contacts')}${link('settings', 'settings', 'app.settings')}</nav>
+      <nav class="nav-links app-links">${link('cards', 'contact', 'app.cards')}${link('settings', 'settings', 'app.settings')}</nav>
       <span class="nav-sp"></span>${langBtn()}
       <button type="button" class="nav-link" data-a="logout" title="${esc(t('app.logout'))}">${icon('log-out', 18)}<span class="hide-sm">${esc(t('app.logout'))}</span></button>
     </div></header>${extraBar}<main class="wrap page">${inner}</main>`;
@@ -200,7 +200,7 @@ async function renderCards() {
       <div class="tile-body">
         <h2 class="tile-name">${esc(name)}</h2><div class="tile-sub">${esc(sub)}</div>
         <a class="tile-link" href="/${esc(c.slug)}" target="_blank" rel="noopener">${icon('link', 14)}<span>${esc(HOST)}/${esc(c.slug)}</span></a>
-        <div class="tile-stats"><div class="stat"><b>${c.views}</b><span>${esc(t('cards.views'))}</span></div><div class="stat"><b>${c.saves}</b><span>${esc(t('cards.saves'))}</span></div><div class="stat"><b>${c.contacts}</b><span>${esc(t('cards.leads'))}</span></div></div>
+        <div class="tile-stats"><div class="stat"><b>${c.views}</b><span>${esc(t('cards.views'))}</span></div><div class="stat"><b>${c.saves}</b><span>${esc(t('cards.saves'))}</span></div></div>
       </div>
       <div class="tile-actions">
         <a class="btn btn-primary btn-sm" href="#edit/${esc(c.id)}">${icon('pencil', 15)}<span>${esc(t('cards.edit'))}</span></a>
@@ -297,7 +297,7 @@ function uploadsHtml() {
   const box = (kind, label, ic) => {
     const has = !!d[kind];
     return `<div class="up"><div class="up-thumb${kind === 'logo' ? ' sq' : ''}">${has ? `<img src="${esc(d[kind])}" alt="">` : icon(ic, 26)}</div>
-      <div class="up-info"><b>${esc(label)}</b><div class="up-actions">
+      <div class="up-info"><b>${esc(label)}</b><span class="hint">${esc(t('ed.' + kind + 'Hint'))}</span><div class="up-actions">
         <button type="button" class="btn btn-ghost btn-sm" data-a="upload" data-kind="${kind}">${icon('camera', 15)}<span>${esc(t(has ? 'ed.change' : 'ed.upload'))}</span></button>
         ${has ? `<button type="button" class="btn btn-text btn-sm" data-a="img-remove" data-kind="${kind}">${esc(t('ed.remove'))}</button>` : ''}
       </div></div></div>`;
@@ -730,7 +730,6 @@ function route() {
   }
   if (!(name === 'edit' && arg)) state.ed = null;
   if (name === 'edit' && arg) return openEditor(arg);
-  if (name === 'contacts') return renderContacts();
   if (name === 'settings') return renderSettings();
   if (name !== 'cards') { location.replace('#cards'); return; }
   return renderCards();

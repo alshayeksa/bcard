@@ -106,42 +106,10 @@ document.addEventListener('click', async (e) => {
   else if (act === 'copy') copyLink();
   else if (act === 'png') downloadImage(el);
   else if (act === 'share-card') shareCard();
-  else if (act === 'exchange') { openDlg('#ex-dlg'); $('#ex-name').focus(); }
   else if (act === 'share') {
     if (navigator.share) {
       try { await navigator.share({ title: name, text: name, url }); return; } catch (err) { if (err && err.name === 'AbortError') return; }
     }
     copyLink();
-  }
-});
-
-const form = $('#ex-form');
-const errEl = $('#ex-err');
-form.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const v = Object.fromEntries(new FormData(form).entries());
-  for (const k in v) v[k] = String(v[k]).trim();
-  const fail = (code) => { errEl.textContent = T[code] || T.fail; errEl.hidden = false; };
-  errEl.hidden = true;
-  if (v.name.length < 2) return fail('name_required');
-  if (!v.phone && !v.email) return fail('phone_or_email');
-  const btn = form.querySelector('button[type=submit]');
-  btn.disabled = true;
-  btn.textContent = T.sending;
-  try {
-    const r = await fetch(`/api/public/${slug}/contact`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(v) });
-    if (r.ok) {
-      form.reset();
-      $('#ex-dlg').close();
-      toast(T.sent);
-    } else {
-      const j = await r.json().catch(() => ({}));
-      fail(j.error);
-    }
-  } catch {
-    fail('fail');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = T.send;
   }
 });

@@ -471,20 +471,6 @@ ${renderCard(data, lang, { slug: row.slug })}
 <a class="bc-btn bc-btn-ghost" href="/${esc(row.slug)}/qr.svg?download=1" download="${esc(row.slug)}-qr.svg">${T.dlQr}</a>
 </div>
 </dialog>
-<dialog class="bc-dlg" id="ex-dlg" aria-labelledby="ex-h">
-<button type="button" class="bc-x" data-close aria-label="${T.close}">&times;</button>
-<h2 id="ex-h">${T.exTitle} ${esc(name)}</h2>
-<p class="bc-hint">${T.exHint}</p>
-<form id="ex-form" novalidate>
-${field('name', T.fName, 'text', 'required maxlength="80" autocomplete="name"')}
-${field('phone', T.fPhone, 'tel', 'maxlength="30" autocomplete="tel" dir="ltr" inputmode="tel"')}
-${field('email', T.fEmail, 'email', 'maxlength="120" autocomplete="email" dir="ltr"')}
-${field('company', T.fCompany, 'text', 'maxlength="100" autocomplete="organization"')}
-${field('note', T.fNote, 'text', 'maxlength="300"')}
-<p class="bc-err" id="ex-err" role="alert" hidden></p>
-<button type="submit" class="bc-btn bc-btn-primary bc-block">${T.send}</button>
-</form>
-</dialog>
 <div class="bc-toast" id="toast" role="status" aria-live="polite"></div>
 <script type="application/json" id="card-data">${JSON.stringify({ data, lang, slug: row.slug }).replace(/</g, '\\u003c')}</script>
 <script type="module" src="/js/card-page.js"></script>
