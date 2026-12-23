@@ -1,0 +1,118 @@
+# يبني تطبيق bcard للآيفون على Mac من GitHub، لأن البناء يحتاج Xcode.
+# 1) بناء للمحاكي: يكشف أخطاء الكود.
+# 2) اختبارات الوحدة على محاكي.
+# 3) صور للشاشات من المحاكي ببيانات نموذجية (بلا خادم).
+# 4) أرشفة غير موقّعة للآيفون تُرفع كملف IPA، يُوقَّع ويُثبَّت من Windows بأداة مثل Sideloadly.
+name: iOS build
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - "tests/fixtures/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for simulator (compile check)
+        run: |
+          set -o pipefail
+          xcodebuild -project Bcard.xcodeproj -scheme Bcard \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-simulator.log | xcbeautify --quiet
+
+      - name: Pick a simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          best = None
+          for runtime in sorted(data):
+              if 'iOS' not in runtime:
+                  continue
+              for d in data[runtime]:
+                  if d.get('isAvailable') and d['name'].startswith('iPhone') and 'SE' not in d['name']:
+                      best = d
+          print(best['udid'] if best else '')
+          ")
+          if [ -z "$udid" ]; then echo "no iPhone simulator found"; xcrun simctl list devices; exit 1; fi
+          echo "SIM=$udid" >> "$GITHUB_ENV"
+          xcrun simctl list devices | grep "$udid" || true
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild -project Bcard.xcodeproj -scheme Bcard \
+            -destination "id=$SIM" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO test 2>&1 | tee build-test.log | xcbeautify --quiet
+
+      - name: Screenshots (demo data, no server)
+        run: |
+          app="build/dd/Build/Products/Debug-iphonesimulator/Bcard.app"
+          xcrun simctl install "$SIM" "$app"
+          mkdir -p shots
+          for lang in ar en; do
+            for screen in auth home view edit settings; do
+              xcrun simctl terminate "$SIM" ai.alshaye.bcard 2>/dev/null || true
+              SIMCTL_CHILD_BCARD_DEMO="$screen" SIMCTL_CHILD_BCARD_LANG="$lang" xcrun simctl launch "$SIM" ai.alshaye.bcard
+              sleep 6
+              xcrun simctl io "$SIM" screenshot "shots/$lang-$screen.png"
+            done
+          done
+          ls -la shots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ios/shots
+          retention-days: 14
+
+      - name: Archive for iPhone (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project Bcard.xcodeproj -scheme Bcard \
+            -sdk iphoneos -destination 'generic/platform=iOS' -configuration Release \
+            -archivePath build/Bcard.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build-device.log | xcbeautify --quiet
+          mkdir Payload
+          cp -R build/Bcard.xcarchive/Products/Applications/Bcard.app Payload/
+          zip -qr Bcard-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bcard-unsigned-ipa
+          path: ios/Bcard-unsigned.ipa
+          retention-days: 14
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: ios/build-*.log
+          retention-days: 7

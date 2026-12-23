@@ -1,0 +1,70 @@
+# مشروع Xcode يُولَّد بأداة XcodeGen:  brew install xcodegen && xcodegen
+name: Bcard
+options:
+  bundleIdPrefix: ai.alshaye
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: ar
+targets:
+  Bcard:
+    type: application
+    platform: iOS
+    sources:
+      - Bcard
+    scheme: # مخطط مشترك ليجده xcodebuild في GitHub Actions
+      testTargets:
+        - BcardTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.bcard
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Bcard/Info.plist
+      properties:
+        CFBundleDisplayName: bcard
+        CFBundleDevelopmentRegion: ar
+        CFBundleLocalizations:
+          - ar
+          - en
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        # الواجهة فاتحة دائمًا (ورقي وأخضر)
+        UIUserInterfaceStyle: Light
+        # التطبيق يستخدم تشفيرًا قياسيًا فقط (HTTPS)، فلا يُسأل عن التصدير مع كل نسخة
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # فتح واتساب من البطاقة
+        LSApplicationQueriesSchemes:
+          - whatsapp
+        # خط تجوال (الملفات في Bcard/Fonts)
+        UIAppFonts:
+          - Tajawal-Light.ttf
+          - Tajawal-Regular.ttf
+          - Tajawal-Medium.ttf
+          - Tajawal-Bold.ttf
+
+  # اختبارات الوحدة: تقرأ ردود الخادم الحقيقية المسجّلة في tests/fixtures
+  BcardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - BcardTests
+      - path: ../tests/fixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: Bcard
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.bcard.tests
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
