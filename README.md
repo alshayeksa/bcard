@@ -18,3 +18,7 @@ BASE=https://bcard.alshaye.ai npm test        # against production (creates and 
 npm run deploy
 npm run icons                                 # regenerate public/js/icons.js
 ```
+
+## Premium links
+
+Links of 1-3 characters, 4-digit numbers and the names in `premium_names` are reserved for sale. Users see the price and can request a name; the admin (`users.is_admin = 1`) prices, reserves and grants names at `/app#admin`. `scripts/gen-premium.mjs` regenerates `migrations/seed_premium.sql`. `node tests/admin.local.mjs` tests the admin flow against local dev.

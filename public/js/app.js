@@ -164,7 +164,7 @@ function shell(active, inner, extraBar = '') {
   document.body.classList.add('has-tabbar');
   const link = (id, ic, key) => `<a class="nav-link${active === id ? ' on' : ''}" href="#${id}">${icon(ic, 18)}<span>${esc(t(key))}</span></a>`;
   root.innerHTML = `<header class="nav solid"><div class="wrap nav-in">${logoHtml}
-      <nav class="nav-links app-links">${link('cards', 'contact', 'app.cards')}${link('settings', 'settings', 'app.settings')}</nav>
+      <nav class="nav-links app-links">${link('cards', 'contact', 'app.cards')}${link('settings', 'settings', 'app.settings')}${state.user && state.user.isAdmin ? link('admin', 'sparkles', 'ad.nav') : ''}</nav>
       <span class="nav-sp"></span>${langBtn()}
       <button type="button" class="nav-link" data-a="logout" title="${esc(t('app.logout'))}">${icon('log-out', 18)}<span class="hide-sm">${esc(t('app.logout'))}</span></button>
     </div></header>${extraBar}<main class="wrap page">${inner}</main>`;
@@ -341,7 +341,7 @@ function renderEditor() {
     ${panel('palette', t('ed.sLook'), `<div class="rows">
       <div class="field"><span class="label">${esc(t('ed.theme'))}</span><div class="swatches" id="swatches">${swatches}</div></div>
       <label class="field"><span class="label">${esc(t('ed.defLang'))}</span><select class="select" data-f="defLang" style="max-width:220px">${opt('ar', 'العربية', d.defLang)}${opt('en', 'English', d.defLang)}</select></label>
-      <div class="field"><label class="label" for="slug">${esc(t('ed.slug'))}</label><div class="slug-in"><span>${esc(HOST)}/</span><input id="slug" value="${esc(e.slug)}" maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false"></div><span class="hint" id="slug-hint">${esc(t('ed.slugHint'))}</span></div>
+      <div class="field"><label class="label" for="slug">${esc(t('ed.slug'))}</label><div class="slug-in"><span>${esc(HOST)}/</span><input id="slug" value="${esc(e.slug)}" maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false"></div><span class="hint" id="slug-hint">${esc(t('ed.slugHint'))}</span><div id="slug-extra"></div></div>
     </div>`)}
   </div>`;
 
@@ -360,7 +360,54 @@ async function openEditor(id) {
     try { card = (await api('GET', '/cards/' + encodeURIComponent(id))).card; } catch (e) { toast(errText(e), true); location.hash = '#cards'; return; }
     state.ed = { id: card.id, slug: card.slug, savedSlug: card.slug, data: card.data, dirty: false, lang: getLang(), tab: 'form' };
   }
-  if (state.view === 'edit') renderEditor();
+  if (state.view === 'edit') { renderEditor(); showGrantedNames(); }
+}
+
+const priceText = (price) => (price == null ? t('pr.onRequest') : `${t('pr.price')}: ${Number(price).toLocaleString('en-US')} ${t('pr.sar')}`);
+
+function premiumBox(slug, r) {
+  const alt = r.suggest ? `<div class="prem-alt">${esc(t('pr.suggest'))} <b dir="ltr">${esc(r.suggest)}</b> <button type="button" class="btn btn-ghost btn-sm" data-a="slug-use" data-v="${esc(r.suggest)}">${esc(t('pr.use'))}</button></div>` : '';
+  if (r.reason === 'slug_blocked') return `<div class="prem blocked"><b>${esc(t('pr.blocked'))}</b>${alt}</div>`;
+  return `<div class="prem"><div class="prem-top">${icon('sparkles', 18)}<div><b>${esc(t('pr.premium'))}</b><span>${esc(priceText(r.price))}</span></div>
+    <button type="button" class="btn btn-primary btn-sm" data-a="name-request" data-v="${esc(slug)}" data-price="${r.price == null ? '' : esc(r.price)}">${esc(t('pr.request'))}</button></div>${alt}</div>`;
+}
+
+function setSlug(v) {
+  const input = $('#slug');
+  if (!input) return;
+  input.value = v;
+  onSlugInput(input);
+}
+
+function requestNameDialog(slug, price) {
+  openDialog(`<h2>${esc(t('pr.reqTitle'))}</h2><p><b dir="ltr">${esc(HOST)}/${esc(slug)}</b> · ${esc(priceText(price === '' ? null : price))}</p><p>${esc(t('pr.reqBody'))}</p>
+    <form class="stack" id="req-form" style="margin-top:14px" novalidate>
+      <label class="field"><span class="label">${esc(t('pr.phone'))}</span><input class="input" name="phone" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="tel"></label>
+      <label class="field"><span class="label">${esc(t('pr.note'))}</span><input class="input" name="note" maxlength="300"></label>
+      <div class="dlg-actions"><button type="button" class="btn btn-ghost" data-a="dlg-close">${esc(t('common.cancel'))}</button><button type="submit" class="btn btn-primary">${esc(t('pr.send'))}</button></div>
+    </form>`);
+  $('#req-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target).entries());
+    const btn = $('button[type=submit]', e.target);
+    btn.disabled = true;
+    try {
+      await api('POST', '/name-requests', { slug, phone: v.phone.trim(), note: v.note.trim() });
+      dlg.close();
+      toast(t('pr.sent'));
+    } catch (ex) { btn.disabled = false; toast(errText(ex), true); }
+  });
+  $('#req-form input').focus();
+}
+
+async function showGrantedNames() {
+  try {
+    const r = await api('GET', '/my-names');
+    const free = r.grants.filter((g) => !g.used);
+    const box = $('#slug-extra');
+    if (!free.length || !box || box.innerHTML) return;
+    box.innerHTML = `<div class="prem ok"><b>${esc(t('pr.granted'))}</b> ${free.map((g) => `<button type="button" class="btn btn-ghost btn-sm" data-a="slug-use" data-v="${esc(g.slug)}" dir="ltr">${esc(g.slug)}</button>`).join(' ')}</div>`;
+  } catch { /* optional extra */ }
 }
 
 let slugTimer;
@@ -370,15 +417,18 @@ function onSlugInput(input) {
   ed().slug = v;
   markDirty();
   const hint = $('#slug-hint');
+  $('#slug-extra').innerHTML = '';
   clearTimeout(slugTimer);
-  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(v)) { hint.className = 'hint err'; hint.textContent = t('ed.slugBad') + ' — ' + t('ed.slugHint'); return; }
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/.test(v)) { hint.className = 'hint err'; hint.textContent = t('ed.slugBad') + ' — ' + t('ed.slugHint'); return; }
   hint.className = 'hint'; hint.textContent = '…';
   slugTimer = setTimeout(async () => {
     try {
       const r = await api('GET', `/slug-check?slug=${encodeURIComponent(v)}&id=${encodeURIComponent(ed().id)}`);
       if (!ed() || ed().slug !== v) return;
       hint.className = 'hint ' + (r.ok ? 'ok' : 'err');
-      hint.textContent = t(r.ok ? 'ed.slugOk' : r.reason === 'slug_invalid' ? 'ed.slugBad' : 'ed.slugTaken');
+      const premium = r.reason === 'slug_premium' || r.reason === 'slug_blocked';
+      hint.textContent = r.ok ? t('ed.slugOk') : premium ? '' : t(r.reason === 'slug_invalid' ? 'ed.slugBad' : 'ed.slugTaken');
+      if (premium) $('#slug-extra').innerHTML = premiumBox(v, r);
     } catch { /* the save call reports real problems */ }
   }, 350);
 }
@@ -404,7 +454,7 @@ async function saveCard() {
   const data = sanitizeCard(e.data);
   const errors = validateCard(data);
   if (errors.length) { markErrors(errors); return toast(t('e.' + errors[0].code), true); }
-  if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(e.slug)) { $('#slug').focus(); return toast(t('e.slug_invalid'), true); }
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/.test(e.slug)) { $('#slug').focus(); return toast(t('e.slug_invalid'), true); }
   const btn = $('#ed-save');
   e.saving = true;
   btn.disabled = true;
@@ -420,7 +470,7 @@ async function saveCard() {
     toast(t('ed.saved'));
   } catch (ex) {
     if (ex.code === 'invalid_card' && ex.data.errors) { markErrors(ex.data.errors); toast(t('e.' + ex.data.errors[0].code), true); }
-    else { if (ex.code === 'slug_taken' || ex.code === 'slug_invalid') $('#slug') && $('#slug').focus(); toast(errText(ex), true); }
+    else { if (/^slug_/.test(ex.code)) $('#slug') && $('#slug').focus(); toast(errText(ex), true); }
     if ($('#ed-save')) { $('#ed-save').disabled = false; $('#ed-save').lastElementChild.textContent = t('ed.save'); }
   } finally {
     e.saving = false;
@@ -537,6 +587,53 @@ function exportCsv() {
   const head = ['ct.cName', 'ct.cPhone', 'ct.cEmail', 'ct.cCompany', 'ct.cNote', 'ct.cDate', 'ct.cCard'].map((k) => q(t(k))).join(',');
   const lines = contactsCache.map((c) => [c.name, c.phone, c.email, c.company, c.note, new Date(c.createdAt * 1000).toISOString().slice(0, 10), c.slug || ''].map(q).join(','));
   download('bcard-contacts.csv', new Blob(['\ufeff' + [head, ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+}
+
+/* --------------------------------- admin -------------------------------- */
+
+async function renderAdmin() {
+  state.view = 'admin';
+  if (!state.user.isAdmin) { location.replace('#cards'); return; }
+  if (!$('#ad-root')) shell('admin', loadingHtml());
+  let d;
+  try { d = await api('GET', '/admin/overview'); } catch (e) { return toast(errText(e), true); }
+  if (state.view !== 'admin') return;
+  const reqs = d.requests.length ? d.requests.map((r) => `<div class="adm-row">
+      <div><b class="adm-slug" dir="ltr">/${esc(r.slug)}</b> <span class="chip ${esc(r.status)}">${esc(t('ad.st.' + r.status))}</span>${r.taken && r.status === 'new' ? ` <span class="chip rejected">${esc(t('ad.taken'))}</span>` : ''}
+        <div class="ct-meta"><span>${esc(r.name || '')}</span>${r.email ? `<a href="mailto:${esc(r.email)}" dir="ltr">${esc(r.email)}</a>` : ''}${r.phone ? `<a href="tel:${esc(r.phone.replace(/[^\d+]/g, ''))}" dir="ltr">${esc(r.phone)}</a>` : ''}<span>${esc(fmtDate(r.createdAt))}</span></div>
+        ${r.note ? `<div class="ct-note">${esc(r.note)}</div>` : ''}</div>
+      <div class="ct-actions">${r.status === 'new' ? `<button type="button" class="btn btn-primary btn-sm" data-a="ad-req" data-v="grant" data-id="${esc(r.id)}">${esc(t('ad.grant'))}</button><button type="button" class="btn btn-ghost btn-sm" data-a="ad-req" data-v="reject" data-id="${esc(r.id)}">${esc(t('ad.reject'))}</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm btn-icon" data-a="ad-req" data-v="delete" data-id="${esc(r.id)}" aria-label="${esc(t('ad.del'))}" title="${esc(t('ad.del'))}">${icon('trash-2', 16)}</button></div>
+    </div>`).join('') : `<p class="hint">${esc(t('ad.noReq'))}</p>`;
+  const prices = d.categories.map((c) => `<div class="adm-price"><div><b>${esc(t('ad.cat.' + c.category))}</b><span class="hint">${c.listed == null ? esc(t('ad.rule')) : c.listed + ' ' + esc(t('ad.names'))}</span></div>
+      ${c.category === 'brand' ? '' : `<input class="input" id="price-${c.category}" type="text" pattern="[0-9]*" maxlength="9" dir="ltr" inputmode="numeric" value="${c.price == null ? '' : esc(c.price)}" placeholder="—" aria-label="${esc(t('ad.cat.' + c.category))}"><button type="button" class="btn btn-ghost btn-sm" data-a="ad-price" data-v="${c.category}">${esc(t('ad.save'))}</button>`}</div>`).join('');
+  const grants = d.grants.length ? d.grants.map((g) => `<div class="adm-row"><div><b class="adm-slug" dir="ltr">/${esc(g.slug)}</b> <span class="chip ${g.used ? 'granted' : 'new'}">${esc(t(g.used ? 'ad.used' : 'ad.unused'))}</span><div class="ct-meta"><span dir="ltr">${esc(g.email || '')}</span><span>${esc(fmtDate(g.createdAt))}</span></div></div>
+      <div class="ct-actions"><button type="button" class="btn btn-ghost btn-sm" data-a="ad-revoke" data-v="${esc(g.slug)}">${esc(t('ad.revoke'))}</button></div></div>`).join('') : `<p class="hint">${esc(t('ad.noGrants'))}</p>`;
+  const cats = ['name', 'job', 'place', 'generic', 'brand'].map((c) => opt(c, t('ad.cat.' + c), 'generic')).join('');
+  shell('admin', `<div id="ad-root"><div class="page-head"><div><h1>${esc(t('ad.title'))}</h1><p>${esc(t('ad.sub'))} · ${esc(t('ad.totals'))}: ${d.totals.users} / ${d.totals.cards}</p></div></div>
+    <section class="panel"><div class="panel-h">${icon('sparkles', 20)}<h2>${esc(t('ad.requests'))}</h2></div><div class="adm-list">${reqs}</div></section>
+    <section class="panel"><div class="panel-h">${icon('chart-column', 20)}<h2>${esc(t('ad.prices'))}</h2></div><div class="adm-prices">${prices}</div><p class="hint" style="margin-top:10px">${esc(t('ad.priceHint'))}</p></section>
+    <section class="panel"><div class="panel-h">${icon('link', 20)}<h2>${esc(t('ad.tools'))}</h2></div>
+      <form class="adm-form" id="ad-name-form" novalidate>
+        <label class="field"><span class="label">${esc(t('ad.slug'))}</span><input class="input" name="slug" dir="ltr" maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span class="label">${esc(t('ad.category'))}</span><select class="select" name="category">${cats}</select></label>
+        <label class="field"><span class="label">${esc(t('ad.priceOne'))}</span><input class="input" name="price" type="text" pattern="[0-9]*" maxlength="9" dir="ltr" inputmode="numeric"></label>
+      </form>
+      <div class="up-actions" style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-a="ad-check">${esc(t('ad.check'))}</button><button type="button" class="btn btn-ghost btn-sm" data-a="ad-reserve">${esc(t('ad.reserve'))}</button><button type="button" class="btn btn-ghost btn-sm" data-a="ad-unreserve">${esc(t('ad.unreserve'))}</button></div>
+      <p class="adm-out" id="ad-name-out" role="status"></p></section>
+    <section class="panel"><div class="panel-h">${icon('user-plus', 20)}<h2>${esc(t('ad.grantTo'))}</h2></div>
+      <form class="adm-form two" id="ad-grant-form" novalidate>
+        <label class="field"><span class="label">${esc(t('ad.slug'))}</span><input class="input" name="slug" dir="ltr" maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span class="label">${esc(t('ad.email'))}</span><input class="input" name="email" type="email" dir="ltr" maxlength="120" autocomplete="off"></label>
+        <div><button type="submit" class="btn btn-primary btn-sm">${esc(t('ad.grant'))}</button></div>
+      </form>
+      <h2 style="font-size:15px;margin:18px 0 10px">${esc(t('ad.grants'))}</h2><div class="adm-list">${grants}</div></section></div>`);
+  $('#ad-name-form').addEventListener('submit', (e) => e.preventDefault());
+  $('#ad-grant-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target).entries());
+    try { await api('POST', '/admin/grant', { slug: v.slug.trim().toLowerCase(), email: v.email.trim() }); toast(t('ad.saved')); renderAdmin(); } catch (ex) { toast(errText(ex), true); }
+  });
 }
 
 /* ------------------------------- settings ------------------------------- */
@@ -667,6 +764,34 @@ document.addEventListener('click', async (ev) => {
       ed().data[el.dataset.kind] = '';
       $('#uploads').innerHTML = uploadsHtml();
       markDirty(); updatePreview();
+    } else if (a === 'slug-use') {
+      setSlug(el.dataset.v);
+    } else if (a === 'name-request') {
+      requestNameDialog(el.dataset.v, el.dataset.price);
+    } else if (a === 'ad-req') {
+      await api('POST', '/admin/requests/' + encodeURIComponent(el.dataset.id), { action: el.dataset.v });
+      renderAdmin();
+    } else if (a === 'ad-price') {
+      const inp = $(`#price-${el.dataset.v}`);
+      await api('POST', '/admin/price', { category: el.dataset.v, price: inp.value.trim() === '' ? null : Number(inp.value) });
+      toast(t('ad.saved'));
+    } else if (a === 'ad-revoke') {
+      await api('POST', '/admin/grant', { slug: el.dataset.v, remove: true });
+      renderAdmin();
+    } else if (a === 'ad-check' || a === 'ad-reserve' || a === 'ad-unreserve') {
+      const f = $('#ad-name-form');
+      const slug = f.elements.slug.value.trim().toLowerCase();
+      if (a === 'ad-reserve') await api('POST', '/admin/name', { slug, category: f.elements.category.value, price: f.elements.price.value.trim() === '' ? null : Number(f.elements.price.value) });
+      if (a === 'ad-unreserve') await api('POST', '/admin/name', { slug, remove: true });
+      const r = await api('GET', '/admin/name?slug=' + encodeURIComponent(slug));
+      const parts = [];
+      if (r.system) parts.push(t('ad.r.system'));
+      if (r.usedBy) parts.push(`${t('ad.r.usedBy')} ${r.usedBy}`);
+      if (r.premium) parts.push(`${t('ad.r.premium')} · ${t('ad.cat.' + r.premium.category)} · ${priceText(r.premium.price)}`);
+      if (r.grantedTo) parts.push(`${t('ad.r.grantedTo')} ${r.grantedTo}`);
+      if (!parts.length) parts.push(t('ad.r.free'));
+      $('#ad-name-out').textContent = `/${r.slug} — ${parts.join(' · ')}`;
+      if (a !== 'ad-check') toast(t('ad.saved'));
     } else if (a === 'ct-export') {
       exportCsv();
     } else if (a === 'ct-save') {
@@ -731,6 +856,7 @@ function route() {
   if (!(name === 'edit' && arg)) state.ed = null;
   if (name === 'edit' && arg) return openEditor(arg);
   if (name === 'settings') return renderSettings();
+  if (name === 'admin') return renderAdmin();
   if (name !== 'cards') { location.replace('#cards'); return; }
   return renderCards();
 }
@@ -741,6 +867,7 @@ function rerender() {
   if (state.view === 'cards') return renderCards();
   if (state.view === 'contacts') return renderContacts();
   if (state.view === 'settings') return renderSettings();
+  if (state.view === 'admin') return renderAdmin();
 }
 
 window.addEventListener('hashchange', route);

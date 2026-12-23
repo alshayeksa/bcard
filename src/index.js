@@ -8,7 +8,9 @@ const MAX_CONTACTS = 1000;
 const MAX_IMAGE_BYTES = 400 * 1024;
 const PBKDF2_ITER = 100000;
 const RESERVED = new Set(['app', 'api', 'img', 'css', 'js', 'login', 'signup', 'logout', 'admin', 'card', 'cards', 'assets', 'static', 'www', 'about', 'help', 'support', 'pricing', 'terms', 'privacy', 'contact', 'contacts', 'index', 'home', 'dashboard', 'settings', 'new', 'edit', 'null', 'undefined', 'bcard', 'vcard', 'qr', 'root', 'test', 'demo']);
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;
+const FREE_MIN_LEN = 4; // shorter links are premium
+const PREMIUM_CATS = ['short1', 'short2', 'short3', 'numeric', 'name', 'job', 'place', 'generic', 'brand'];
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]{2,}$/;
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 
@@ -86,7 +88,7 @@ async function getUser(request, env) {
   const sid = getCookie(request, 'sid');
   if (!/^[a-f0-9]{64}$/.test(sid)) return null;
   const id = await sha256Hex(sid);
-  const u = await env.DB.prepare('SELECT u.id, u.email, u.name, u.lang, u.pass_hash, u.pass_salt, s.id AS sid FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ?').bind(id, now()).first();
+  const u = await env.DB.prepare('SELECT u.id, u.email, u.name, u.lang, u.is_admin, u.pass_hash, u.pass_salt, s.id AS sid FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ?').bind(id, now()).first();
   return u || null;
 }
 
@@ -105,25 +107,52 @@ async function allow(env, key, max, windowSec) {
 }
 
 const clientIp = (request) => request.headers.get('cf-connecting-ip') || 'local';
-const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, lang: u.lang });
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, lang: u.lang, isAdmin: !!u.is_admin });
 
 function slugify(s) {
   return String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '');
 }
 
+// Premium links are reserved for sale: 1-3 characters, 4-digit numbers, and listed names.
+// Returns null when the link is ordinary or was granted to this user.
+async function premiumInfo(env, slug, userId) {
+  const row = await env.DB.prepare('SELECT category, price FROM premium_names WHERE slug = ?').bind(slug).first();
+  const category = row ? row.category : slug.length < FREE_MIN_LEN ? 'short' + slug.length : /^\d{4}$/.test(slug) ? 'numeric' : '';
+  if (!category) return null;
+  if (userId) {
+    const g = await env.DB.prepare('SELECT 1 AS x FROM name_grants WHERE slug = ? AND user_id = ?').bind(slug, userId).first();
+    if (g) return null;
+  }
+  let price = row ? row.price : null;
+  if (price == null) {
+    const p = await env.DB.prepare('SELECT price FROM premium_prices WHERE category = ?').bind(category).first();
+    price = p ? p.price : null;
+  }
+  return { category, price, forSale: category !== 'brand' };
+}
+
+async function slugFree(env, s) {
+  if (!SLUG_RE.test(s) || s.length < FREE_MIN_LEN || RESERVED.has(s)) return false;
+  if (await premiumInfo(env, s)) return false;
+  return !(await env.DB.prepare('SELECT 1 AS x FROM cards WHERE slug = ?').bind(s).first());
+}
+
+async function suggestSlug(env, slug) {
+  for (const s of [slug + '-sa', slug + '-pro', 'the-' + slug, slug + '-card']) {
+    if (s.length <= 30 && (await slugFree(env, s))) return s;
+  }
+  return '';
+}
+
 async function freeSlug(env, ...candidates) {
   for (const c of candidates) {
     const s = slugify(c);
-    if (SLUG_RE.test(s) && !RESERVED.has(s)) {
-      const hit = await env.DB.prepare('SELECT 1 AS x FROM cards WHERE slug = ?').bind(s).first();
-      if (!hit) return s;
-    }
+    if (await slugFree(env, s)) return s;
   }
   const base = candidates.map(slugify).find((s) => s.length >= 2 && !RESERVED.has(s)) || 'card';
   for (let i = 0; i < 6; i++) {
     const s = base.slice(0, 22) + '-' + randHex(2);
-    const hit = await env.DB.prepare('SELECT 1 AS x FROM cards WHERE slug = ?').bind(s).first();
-    if (!hit) return s;
+    if (await slugFree(env, s)) return s;
   }
   return 'card-' + randHex(6);
 }
@@ -285,6 +314,8 @@ async function handleApi(request, env, ctx, url) {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM images WHERE user_id = ?').bind(user.id),
       env.DB.prepare('DELETE FROM contacts WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM name_requests WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM name_grants WHERE user_id = ?').bind(user.id),
       env.DB.prepare('DELETE FROM cards WHERE user_id = ?').bind(user.id),
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
       env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
@@ -305,8 +336,11 @@ async function handleApi(request, env, ctx, url) {
     const slug = (url.searchParams.get('slug') || '').toLowerCase();
     if (!SLUG_RE.test(slug)) return json({ ok: false, reason: 'slug_invalid' });
     if (RESERVED.has(slug)) return json({ ok: false, reason: 'slug_taken' });
-    const hit = await env.DB.prepare('SELECT id FROM cards WHERE slug = ?').bind(slug).first();
-    return json(hit && hit.id !== url.searchParams.get('id') ? { ok: false, reason: 'slug_taken' } : { ok: true });
+    const hit = await env.DB.prepare('SELECT id, user_id FROM cards WHERE slug = ?').bind(slug).first();
+    if (hit) return json(hit.id === url.searchParams.get('id') && hit.user_id === user.id ? { ok: true } : { ok: false, reason: 'slug_taken' });
+    const prem = await premiumInfo(env, slug, user.id);
+    if (prem) return json({ ok: false, reason: prem.forSale ? 'slug_premium' : 'slug_blocked', price: prem.price, category: prem.category, suggest: await suggestSlug(env, slug) });
+    return json({ ok: true });
   }
 
   if (p[0] === 'cards' && p[1]) {
@@ -322,7 +356,11 @@ async function handleApi(request, env, ctx, url) {
       if (errors.length) throw new HttpError(400, 'invalid_card', { errors });
       const slug = typeof b.slug === 'string' ? b.slug.trim().toLowerCase() : row.slug;
       if (!SLUG_RE.test(slug)) throw new HttpError(400, 'slug_invalid');
-      if (slug !== row.slug && RESERVED.has(slug)) throw new HttpError(409, 'slug_taken');
+      if (slug !== row.slug) {
+        if (RESERVED.has(slug)) throw new HttpError(409, 'slug_taken');
+        const prem = await premiumInfo(env, slug, user.id);
+        if (prem) throw new HttpError(409, prem.forSale ? 'slug_premium' : 'slug_blocked', { price: prem.price });
+      }
       const t = now();
       try {
         await env.DB.prepare('UPDATE cards SET slug = ?, data = ?, updated_at = ? WHERE id = ? AND user_id = ?').bind(slug, JSON.stringify(data), t, row.id, user.id).run();
@@ -368,6 +406,131 @@ async function handleApi(request, env, ctx, url) {
       ]);
       return json({ url: '/img/' + id }, 201);
     }
+  }
+
+  /* A user asks to buy a premium link. */
+  if (route === 'POST /name-requests') {
+    const b = await readJson(request, 4 * 1024);
+    const slug = typeof b.slug === 'string' ? b.slug.trim().toLowerCase() : '';
+    const phone = typeof b.phone === 'string' ? b.phone.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 30) : '';
+    const note = typeof b.note === 'string' ? b.note.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 300) : '';
+    if (!SLUG_RE.test(slug) || RESERVED.has(slug)) throw new HttpError(400, 'slug_invalid');
+    if (phone && (!/^\+?[\d\s().-]+$/.test(phone) || phone.replace(/\D/g, '').length < 5)) throw new HttpError(400, 'phone_invalid');
+    const prem = await premiumInfo(env, slug, user.id);
+    if (!prem) throw new HttpError(400, 'not_premium');
+    if (!prem.forSale) throw new HttpError(409, 'slug_blocked');
+    if (await env.DB.prepare('SELECT 1 AS x FROM cards WHERE slug = ?').bind(slug).first()) throw new HttpError(409, 'slug_taken');
+    const dup = await env.DB.prepare("SELECT 1 AS x FROM name_requests WHERE user_id = ? AND slug = ? AND status = 'new'").bind(user.id, slug).first();
+    if (dup) throw new HttpError(409, 'request_exists');
+    const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM name_requests WHERE user_id = ? AND status = 'new'").bind(user.id).first();
+    if (open.n >= 5) throw new HttpError(429, 'rate_limited');
+    await env.DB.prepare('INSERT INTO name_requests (id, slug, user_id, phone, note, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), slug, user.id, phone, note, now()).run();
+    return json({ ok: true, price: prem.price }, 201);
+  }
+
+  if (p[0] === 'admin') {
+    if (!user.is_admin) throw new HttpError(403, 'forbidden');
+
+    if (route === 'GET /admin/overview') {
+      const [reqs, prices, grants, counts, sold] = await Promise.all([
+        env.DB.prepare('SELECT r.id, r.slug, r.phone, r.note, r.status, r.created_at AS createdAt, u.email, u.name, (SELECT 1 FROM cards c WHERE c.slug = r.slug) AS taken FROM name_requests r LEFT JOIN users u ON u.id = r.user_id ORDER BY (r.status = \'new\') DESC, r.created_at DESC LIMIT 300').all(),
+        env.DB.prepare('SELECT category, price FROM premium_prices').all(),
+        env.DB.prepare('SELECT g.slug, g.created_at AS createdAt, u.email, (SELECT 1 FROM cards c WHERE c.slug = g.slug AND c.user_id = g.user_id) AS used FROM name_grants g LEFT JOIN users u ON u.id = g.user_id ORDER BY g.created_at DESC LIMIT 300').all(),
+        env.DB.prepare('SELECT category, COUNT(*) AS n FROM premium_names GROUP BY category').all(),
+        env.DB.prepare('SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM cards) AS cards').first(),
+      ]);
+      const priceMap = Object.fromEntries(prices.results.map((r) => [r.category, r.price]));
+      const countMap = Object.fromEntries(counts.results.map((r) => [r.category, r.n]));
+      return json({ requests: reqs.results, grants: grants.results, categories: PREMIUM_CATS.map((c) => ({ category: c, price: priceMap[c] ?? null, listed: countMap[c] ?? null })), totals: sold });
+    }
+
+    if (route === 'GET /admin/name') {
+      const slug = (url.searchParams.get('slug') || '').trim().toLowerCase();
+      if (!SLUG_RE.test(slug)) throw new HttpError(400, 'slug_invalid');
+      const [card, prem, listed, grant] = await Promise.all([
+        env.DB.prepare('SELECT u.email FROM cards c JOIN users u ON u.id = c.user_id WHERE c.slug = ?').bind(slug).first(),
+        premiumInfo(env, slug),
+        env.DB.prepare('SELECT category, price FROM premium_names WHERE slug = ?').bind(slug).first(),
+        env.DB.prepare('SELECT u.email FROM name_grants g LEFT JOIN users u ON u.id = g.user_id WHERE g.slug = ?').bind(slug).first(),
+      ]);
+      return json({ slug, system: RESERVED.has(slug), usedBy: card ? card.email : null, premium: prem, listed: listed || null, grantedTo: grant ? grant.email : null });
+    }
+
+    if (method === 'POST') {
+      const b = await readJson(request, 8 * 1024);
+      const priceOf = (v) => {
+        if (v === null || v === '' || v === undefined) return null;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 0 || n > 100000000) throw new HttpError(400, 'price_invalid');
+        return n;
+      };
+
+      if (route === 'POST /admin/price') {
+        if (!PREMIUM_CATS.includes(b.category) || b.category === 'brand') throw new HttpError(400, 'category_invalid');
+        const price = priceOf(b.price);
+        if (price === null) await env.DB.prepare('DELETE FROM premium_prices WHERE category = ?').bind(b.category).run();
+        else await env.DB.prepare('INSERT INTO premium_prices (category, price) VALUES (?, ?) ON CONFLICT(category) DO UPDATE SET price = excluded.price').bind(b.category, price).run();
+        return json({ ok: true });
+      }
+
+      const slug = typeof b.slug === 'string' ? b.slug.trim().toLowerCase() : '';
+
+      if (route === 'POST /admin/name') {
+        if (!SLUG_RE.test(slug) || RESERVED.has(slug)) throw new HttpError(400, 'slug_invalid');
+        if (b.remove) {
+          await env.DB.prepare('DELETE FROM premium_names WHERE slug = ?').bind(slug).run();
+          return json({ ok: true });
+        }
+        const category = ['name', 'job', 'place', 'generic', 'brand'].includes(b.category) ? b.category : 'generic';
+        const price = priceOf(b.price);
+        await env.DB.prepare('INSERT INTO premium_names (slug, category, price) VALUES (?, ?, ?) ON CONFLICT(slug) DO UPDATE SET category = excluded.category, price = excluded.price').bind(slug, category, price).run();
+        return json({ ok: true });
+      }
+
+      if (route === 'POST /admin/grant') {
+        if (!SLUG_RE.test(slug) || RESERVED.has(slug)) throw new HttpError(400, 'slug_invalid');
+        if (b.remove) {
+          await env.DB.prepare('DELETE FROM name_grants WHERE slug = ?').bind(slug).run();
+          return json({ ok: true });
+        }
+        const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+        const target = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+        if (!target) throw new HttpError(404, 'user_not_found');
+        const owner = await env.DB.prepare('SELECT user_id FROM cards WHERE slug = ?').bind(slug).first();
+        if (owner && owner.user_id !== target.id) throw new HttpError(409, 'slug_taken');
+        await env.DB.prepare('INSERT INTO name_grants (slug, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT(slug) DO UPDATE SET user_id = excluded.user_id, created_at = excluded.created_at').bind(slug, target.id, now()).run();
+        return json({ ok: true });
+      }
+
+      if (p[1] === 'requests' && p[2] && p.length === 3) {
+        const r = await env.DB.prepare('SELECT * FROM name_requests WHERE id = ?').bind(p[2]).first();
+        if (!r) throw new HttpError(404, 'not_found');
+        if (b.action === 'grant') {
+          const owner = await env.DB.prepare('SELECT user_id FROM cards WHERE slug = ?').bind(r.slug).first();
+          if (owner && owner.user_id !== r.user_id) throw new HttpError(409, 'slug_taken');
+          await env.DB.batch([
+            env.DB.prepare('INSERT INTO name_grants (slug, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT(slug) DO UPDATE SET user_id = excluded.user_id, created_at = excluded.created_at').bind(r.slug, r.user_id, now()),
+            env.DB.prepare("UPDATE name_requests SET status = 'granted' WHERE id = ?").bind(r.id),
+            env.DB.prepare("UPDATE name_requests SET status = 'rejected' WHERE slug = ? AND id != ? AND status = 'new'").bind(r.slug, r.id),
+          ]);
+        } else if (b.action === 'reject') {
+          await env.DB.prepare("UPDATE name_requests SET status = 'rejected' WHERE id = ?").bind(r.id).run();
+        } else if (b.action === 'delete') {
+          await env.DB.prepare('DELETE FROM name_requests WHERE id = ?').bind(r.id).run();
+        } else throw new HttpError(400, 'action_invalid');
+        return json({ ok: true });
+      }
+    }
+    throw new HttpError(404, 'not_found');
+  }
+
+  /* A user's own premium-name requests and grants, shown in the editor. */
+  if (route === 'GET /my-names') {
+    const [reqs, grants] = await Promise.all([
+      env.DB.prepare('SELECT slug, status, created_at AS createdAt FROM name_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 50').bind(user.id).all(),
+      env.DB.prepare('SELECT g.slug, (SELECT 1 FROM cards c WHERE c.slug = g.slug) AS used FROM name_grants g WHERE g.user_id = ?').bind(user.id).all(),
+    ]);
+    return json({ requests: reqs.results, grants: grants.results });
   }
 
   if (route === 'GET /contacts') {

@@ -106,6 +106,27 @@ async function main() {
   r = await A.req('GET', '/api/slug-check?slug=' + slug + '&id=' + cardA.id); ok(r.json.ok === true, 'slug-check own slug ok');
   r = await B.req('GET', '/api/slug-check?slug=' + slug + '&id=' + cardB.id); ok(r.json.ok === false, 'slug-check taken slug');
 
+  console.log('\n# premium names');
+  r = await A.req('GET', '/api/slug-check?slug=ahmed&id=' + cardA.id); ok(r.json.ok === false && r.json.reason === 'slug_premium' && r.json.category === 'name', 'common name is premium', r.text);
+  ok(typeof r.json.suggest === 'string' && r.json.suggest.startsWith('ahmed'), 'premium check suggests an alternative', r.json.suggest);
+  r = await A.req('GET', '/api/slug-check?slug=ab&id=' + cardA.id); ok(r.json.reason === 'slug_premium' && r.json.category === 'short2', 'two characters are premium');
+  r = await A.req('GET', '/api/slug-check?slug=xqz&id=' + cardA.id); ok(r.json.reason === 'slug_premium' && r.json.category === 'short3', 'three characters are premium');
+  r = await A.req('GET', '/api/slug-check?slug=2030&id=' + cardA.id); ok(r.json.reason === 'slug_premium' && r.json.category === 'numeric', '4-digit number is premium');
+  r = await A.req('GET', '/api/slug-check?slug=google&id=' + cardA.id); ok(r.json.reason === 'slug_blocked', 'brand is blocked');
+  r = await A.req('PUT', '/api/cards/' + cardA.id, { data: fullCard(), slug: 'ahmed' }); ok(r.status === 409 && r.json.error === 'slug_premium', 'cannot save a premium link');
+  r = await A.req('PUT', '/api/cards/' + cardA.id, { data: fullCard(), slug: 'xy' }); ok(r.status === 409 && r.json.error === 'slug_premium', 'cannot save a short link');
+  r = await A.req('PUT', '/api/cards/' + cardA.id, { data: fullCard(), slug: 'google' }); ok(r.status === 409 && r.json.error === 'slug_blocked', 'cannot save a brand link');
+  r = await A.req('POST', '/api/name-requests', { slug: 'ahmed', phone: '+966500000001', note: 'for my card' }); ok(r.status === 201, 'request a premium name', r.text);
+  r = await A.req('POST', '/api/name-requests', { slug: 'ahmed', phone: '' }); ok(r.status === 409 && r.json.error === 'request_exists', 'duplicate request rejected');
+  r = await A.req('POST', '/api/name-requests', { slug: 'google' }); ok(r.status === 409 && r.json.error === 'slug_blocked', 'cannot request a brand');
+  r = await A.req('POST', '/api/name-requests', { slug: 'plain-name-' + rnd }); ok(r.status === 400 && r.json.error === 'not_premium', 'cannot request an ordinary name');
+  r = await anon.req('POST', '/api/name-requests', { slug: 'ahmed' }); ok(r.status === 401, 'request needs sign-in');
+  r = await A.req('GET', '/api/my-names'); ok(r.json.requests.length === 1 && r.json.requests[0].slug === 'ahmed' && r.json.grants.length === 0, 'my requests listed');
+  r = await A.req('GET', '/api/admin/overview'); ok(r.status === 403, 'admin API closed to normal users');
+  r = await A.req('POST', '/api/admin/grant', { slug: 'ahmed', email: emailA }); ok(r.status === 403, 'normal user cannot grant');
+  r = await A.req('POST', '/api/admin/price', { category: 'name', price: 1 }); ok(r.status === 403, 'normal user cannot set prices');
+  r = await A.req('GET', '/api/me'); ok(r.json.user.isAdmin === false, 'isAdmin false for normal user');
+
   console.log('\n# ownership');
   r = await B.req('GET', '/api/cards/' + cardA.id); ok(r.status === 404, "B cannot read A's card");
   r = await B.req('PUT', '/api/cards/' + cardA.id, { data: fullCard(), slug }); ok(r.status === 404, "B cannot edit A's card");
