@@ -62,6 +62,17 @@ final class FlowTests: XCTestCase {
         }
     }
 
+    /// ينقر الحقل حتى يأخذ لوحة المفاتيح ثم يكتب فيه (المحاكي يتأخر أحيانًا في التركيز).
+    private func type(_ field: XCUIElement, _ text: String, _ what: String) {
+        need(field, what)
+        for _ in 0..<5 {
+            field.tap()
+            usleep(700_000)
+            if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
+        }
+        field.typeText(text)
+    }
+
     func testSignupEditShareDelete() {
         let app = XCUIApplication()
         app.launch()
@@ -70,24 +81,15 @@ final class FlowTests: XCTestCase {
         need(app.buttons["Create account"].firstMatch, "signup tab")
         shot("01-auth")
         app.buttons["Create account"].firstMatch.tap()
-        let name = app.textFields["Name"]
-        need(name, "name field")
-        name.tap()
-        name.typeText("Ios Tester")
-        let mail = app.textFields["Email"]
-        mail.tap()
-        mail.typeText(email)
-        let pass = app.secureTextFields["Password"]
-        pass.tap()
-        pass.typeText(password + "\n")
+        type(app.textFields["Name"], "Ios Tester", "name field")
+        type(app.textFields["Email"], email, "email field")
+        type(app.secureTextFields["Password"], password + "\n", "password field")
 
         // الحساب الجديد يفتح محرّر بطاقته
         need(app.navigationBars["Edit card"], "editor", timeout: 30)
         shot("02-editor")
-        let job = app.textFields["Job title"]
-        need(job, "job title field")
-        job.tap()
-        job.typeText("Quality Engineer")
+        sleep(2)
+        type(app.textFields["Job title"], "Quality Engineer", "job title field")
         app.navigationBars["Edit card"].buttons["Save"].tap()
 
         // القائمة تعرض البطاقة المحفوظة
@@ -156,11 +158,10 @@ final class FlowTests: XCTestCase {
         let delete = app.buttons["حذف الحساب"].firstMatch
         need(delete, "delete row")
         delete.tap()
-        let confirm = app.secureTextFields["كلمة المرور"]
-        need(confirm, "delete sheet")
+        need(app.secureTextFields["كلمة المرور"], "delete sheet")
+        sleep(1)
         shot("11-delete-sheet")
-        confirm.tap()
-        confirm.typeText(password + "\n")
+        type(app.secureTextFields["كلمة المرور"], password + "\n", "delete password")
 
         // العودة إلى شاشة الدخول، والنافذة أُغلقت
         need(app.staticTexts["مرحباً بعودتك"], "auth after delete", timeout: 30)
