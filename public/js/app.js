@@ -97,9 +97,9 @@ const langBtn = () => `<button type="button" class="nav-link" data-a="lang">${ic
 /* --------------------------------- auth --------------------------------- */
 
 const DEMO = sanitizeCard({
-  name: { ar: 'نورة القحطاني', en: 'Noura Alqahtani' }, title: { ar: 'مديرة تطوير الأعمال', en: 'Business Development Director' },
+  name: { ar: 'فهد العتيبي', en: 'Fahad Alotaibi' }, title: { ar: 'مدير تطوير الأعمال', en: 'Business Development Director' },
   company: { ar: 'شركة أفق التقنية', en: 'Ofoq Technology' }, phones: [{ v: '+966 50 000 0000', type: 'mobile', wa: true }],
-  emails: [{ v: 'noura@example.com', type: 'work' }], links: [{ v: 'example.com' }], socials: { linkedin: 'noura', x: 'noura' }, theme: 'emerald',
+  emails: [{ v: 'fahad@example.com', type: 'work' }], links: [{ v: 'example.com' }], socials: { linkedin: 'fahad', x: 'fahad' }, theme: 'emerald',
 });
 
 function renderAuth(mode) {

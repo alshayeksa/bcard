@@ -3,15 +3,15 @@ import { renderCard, sanitizeCard, esc } from './card-core.js';
 import { icon } from './icons.js';
 
 const demo = sanitizeCard({
-  name: { ar: 'نورة القحطاني', en: 'Noura Alqahtani' },
-  title: { ar: 'مديرة تطوير الأعمال', en: 'Business Development Director' },
+  name: { ar: 'فهد العتيبي', en: 'Fahad Alotaibi' },
+  title: { ar: 'مدير تطوير الأعمال', en: 'Business Development Director' },
   company: { ar: 'شركة أفق التقنية', en: 'Ofoq Technology' },
   bio: { ar: 'أساعد الشركات على بناء شراكات تقنية ناجحة في المنطقة.', en: 'I help companies build successful technology partnerships across the region.' },
   phones: [{ v: '+966 50 000 0000', type: 'mobile', wa: true }, { v: '+966 11 000 0000', type: 'work' }],
-  emails: [{ v: 'noura@example.com', type: 'work' }],
+  emails: [{ v: 'fahad@example.com', type: 'work' }],
   links: [{ v: 'example.com' }],
   address: { ar: 'الرياض، المملكة العربية السعودية', en: 'Riyadh, Saudi Arabia' },
-  socials: { linkedin: 'noura', x: 'noura', instagram: 'noura' },
+  socials: { linkedin: 'fahad', x: 'fahad', instagram: 'fahad' },
   theme: 'emerald',
 });
 

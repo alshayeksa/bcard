@@ -3,7 +3,7 @@ import { THEMES, tr, hasLang, normUrl, prettyUrl, initials } from './card-core.j
 
 const W = 720, H = 450, SCALE = 2, PANEL = 232, PAD = 40;
 const INK = '#101623', MUTED = '#5E6778';
-const FONT = '"Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, sans-serif';
+const FONT = '"Tajawal", system-ui, sans-serif';
 const CAPTION = { ar: 'امسح الرمز لفتح البطاقة', en: 'Scan to open the card' };
 
 function loadImage(src) {

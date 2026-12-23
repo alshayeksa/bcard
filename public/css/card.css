@@ -1,6 +1,6 @@
 /* Card styles: used by the public card page and by the live preview in the editor. */
 :root { --c1: #0A5C4C; --c2: #14A085; --ink: #101623; --muted: #5E6778; --line: #E9E6DF; --paper: #F4F2EC; }
-.bc, .bc-page, .bc-dlg { font-family: "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+.bc, .bc-page, .bc-dlg { font-family: "Tajawal", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
 .bc *, .bc-page *, .bc-dlg * { box-sizing: border-box; }
 body.bc-page { margin: 0; min-height: 100dvh; color: var(--ink); -webkit-font-smoothing: antialiased;
   background: radial-gradient(900px 420px at 50% -80px, color-mix(in srgb, var(--c2) 26%, transparent), transparent 70%), var(--paper); }
