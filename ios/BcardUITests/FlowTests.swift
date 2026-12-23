@@ -91,9 +91,15 @@ final class FlowTests: XCTestCase {
         app.navigationBars["Edit card"].buttons["Save"].tap()
 
         // القائمة تعرض البطاقة المحفوظة
+        // القائمة موجودة خلف المحرّر من البداية، فننتظر إغلاق المحرّر نفسه
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.navigationBars["Edit card"])
+        if XCTWaiter().wait(for: [closed], timeout: 30) != .completed {
+            shot("missing-editor-close")
+            XCTFail("the editor did not close after saving")
+        }
         let tile = app.buttons["cardTile"].firstMatch
         need(tile, "card tile", timeout: 30)
-        sleep(1)
+        sleep(2)
         shot("03-home")
         XCTAssertTrue(tile.label.contains("Ios Tester"), "tile shows the name: \(tile.label)")
         XCTAssertTrue(tile.label.contains("Quality Engineer"), "tile shows the saved job title: \(tile.label)")
