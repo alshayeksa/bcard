@@ -57,8 +57,10 @@ body.bc-page { margin: 0; min-height: 100dvh; color: var(--ink); -webkit-font-sm
 .bc-soc { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: #F3F4F6; color: #1F2633 !important; transition: background .15s, color .15s, transform .12s; }
 .bc-soc:hover { background: var(--c1); color: #fff !important; transform: translateY(-2px); }
 
-.bc-cta { position: sticky; bottom: 0; z-index: 3; display: grid; gap: 8px; margin: 14px -22px 0; padding: 14px 22px calc(14px + env(safe-area-inset-bottom));
-  background: linear-gradient(to top, #fff 78%, rgba(255,255,255,0)); }
+.bc-cta { display: grid; gap: 9px; margin-top: 18px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+.bc-msg { min-height: 1.5em; margin: 8px 0 6px; font-size: 13.5px; line-height: 1.6; color: var(--muted); text-align: center; }
+.bc-msg:empty { min-height: 0; margin: 0 0 12px; }
+.bc-btn[disabled] { opacity: .65; cursor: wait; }
 .bc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; padding: 0 18px; border-radius: 15px; border: 1.5px solid transparent; cursor: pointer;
   font: inherit; font-size: 15.5px; font-weight: 700; text-decoration: none; transition: transform .12s, box-shadow .15s, background .15s; }
 .bc-btn:active { transform: scale(.985); }

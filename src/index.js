@@ -486,6 +486,7 @@ ${field('note', T.fNote, 'text', 'maxlength="300"')}
 </form>
 </dialog>
 <div class="bc-toast" id="toast" role="status" aria-live="polite"></div>
+<script type="application/json" id="card-data">${JSON.stringify({ data, lang, slug: row.slug }).replace(/</g, '\\u003c')}</script>
 <script type="module" src="/js/card-page.js"></script>
 </body>
 </html>`);

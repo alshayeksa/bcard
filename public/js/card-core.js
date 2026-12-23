@@ -34,11 +34,13 @@ export const CARD_TEXT = {
     save: 'حفظ جهة الاتصال', exchange: 'تبادل جهات الاتصال', call: 'اتصال', whatsapp: 'واتساب', email: 'بريد', website: 'الموقع',
     mobile: 'جوال', work: 'عمل', home: 'منزل', fax: 'فاكس', personal: 'شخصي', address: 'العنوان', share: 'مشاركة', qr: 'رمز QR',
     lang: 'English', langCode: 'en', yourName: 'اسمك هنا', sendWa: 'مراسلة عبر واتساب',
+    saveOther: 'Save contact in English', shareCard: 'مشاركة البطاقة', png: 'تنزيل البطاقة صورة', shareLink: 'مشاركة الرابط',
   },
   en: {
     save: 'Save contact', exchange: 'Exchange contact', call: 'Call', whatsapp: 'WhatsApp', email: 'Email', website: 'Website',
     mobile: 'Mobile', work: 'Work', home: 'Home', fax: 'Fax', personal: 'Personal', address: 'Address', share: 'Share', qr: 'QR code',
     lang: 'العربية', langCode: 'ar', yourName: 'Your name', sendWa: 'Message on WhatsApp',
+    saveOther: 'حفظ جهة الاتصال بالعربية', shareCard: 'Share card', png: 'Download card as image', shareLink: 'Share link',
   },
 };
 
@@ -198,7 +200,6 @@ export function renderCard(d, lang, opts = {}) {
     tools.push(`<a class="bc-tool bc-tool-lang" data-act="lang" href="${base || '.'}?lang=${T.langCode}" hreflang="${T.langCode}">${icon('languages', 16)}<span>${T.lang}</span></a>`);
   }
   tools.push(`<button type="button" class="bc-tool" data-act="qr" aria-label="${T.qr}" title="${T.qr}">${icon('qr-code', 18)}</button>`);
-  tools.push(`<button type="button" class="bc-tool" data-act="share" aria-label="${T.share}" title="${T.share}">${icon('share-2', 18)}</button>`);
 
   const avatar = d.photo
     ? `<img class="bc-avatar" src="${esc(d.photo)}" alt="${esc(name)}" width="112" height="112">`
@@ -256,7 +257,13 @@ ${rows.length ? `<ul class="bc-list">${rows.join('')}</ul>` : ''}
 ${socials.length ? `<div class="bc-socials">${socials.join('')}</div>` : ''}
 <div class="bc-cta">
 <a class="bc-btn bc-btn-primary" data-act="save" href="${base}/vcard.vcf?lang=${lang}">${icon('user-plus', 19)}<span>${T.save}</span></a>
+${both ? `<a class="bc-btn bc-btn-ghost" data-act="save" href="${base}/vcard.vcf?lang=${T.langCode}" lang="${T.langCode}" dir="${T.langCode === 'ar' ? 'rtl' : 'ltr'}">${icon('user-plus', 19)}<span>${T.saveOther}</span></a>` : ''}
+<button type="button" class="bc-btn bc-btn-ghost" data-act="share-card">${icon('share-2', 19)}<span>${T.shareCard}</span></button>
+<button type="button" class="bc-btn bc-btn-ghost" data-act="png">${icon('image', 19)}<span>${T.png}</span></button>
+<button type="button" class="bc-btn bc-btn-ghost" data-act="share">${icon('link', 19)}<span>${T.shareLink}</span></button>
 <button type="button" class="bc-btn bc-btn-ghost" data-act="exchange">${icon('contact', 19)}<span>${T.exchange}</span></button>
+</div>
+<p class="bc-msg" role="status"></p>
 </div>
 </div>
 </article>`;
