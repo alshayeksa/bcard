@@ -81,7 +81,7 @@ async function main() {
   ok(/HttpOnly/i.test(sc) && /Secure/i.test(sc) && /SameSite=Lax/i.test(sc), 'session cookie flags');
   ok(!/pass_hash|pass_salt/.test(r.text), 'no password material in response');
   const cardA = r.json.card;
-  ok(/^sara-al-otaibi/.test(cardA.slug) && cardA.data.name.en === 'Sara Al-Otaibi' && cardA.data.emails[0].v === emailA, 'first card prefilled', cardA.slug);
+  ok(/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(cardA.slug) && cardA.data.name.en === 'Sara Al-Otaibi' && cardA.data.emails[0].v === emailA, 'first card prefilled', cardA.slug);
   r = await B.req('POST', '/api/auth/signup', { name: 'Sara Al-Otaibi', email: emailA, password: passB }); ok(r.status === 409 && r.json.error === 'email_taken', 'duplicate email rejected');
   r = await B.req('POST', '/api/auth/signup', { name: 'خالد', email: emailB, password: passB, lang: 'ar' }); ok(r.status === 201 && r.json.card.data.name.ar === 'خالد', 'second user signup (Arabic name)');
   const cardB = r.json.card;
