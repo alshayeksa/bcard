@@ -90,22 +90,31 @@ final class FlowTests: XCTestCase {
         shot("02-editor")
         sleep(2)
         type(app.textFields["Job title"], "Quality Engineer", "job title field")
-        app.navigationBars["Edit card"].buttons["Save"].tap()
-
-        // القائمة تعرض البطاقة المحفوظة
-        // القائمة موجودة خلف المحرّر من البداية، فننتظر إغلاق المحرّر نفسه
-        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.navigationBars["Edit card"])
-        if XCTWaiter().wait(for: [closed], timeout: 30) != .completed {
+        // المحاكي الجديد يعرض تعريفًا بلوحة المفاتيح قد يحجب النقر
+        let tip = app.buttons["Continue"].firstMatch
+        if tip.exists { tip.tap() }
+        let editor = app.navigationBars["Edit card"]
+        for _ in 0..<3 where editor.exists {
+            editor.buttons["Save"].tap()
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: editor)
+            if XCTWaiter().wait(for: [closed], timeout: 12) == .completed { break }
+        }
+        if editor.exists {
             shot("missing-editor-close")
             XCTFail("the editor did not close after saving")
         }
+
+        // القائمة تعرض البطاقة المحفوظة
         let tile = app.buttons["cardTile"].firstMatch
         need(tile, "card tile", timeout: 30)
         sleep(2)
         shot("03-home")
         XCTAssertTrue(tile.label.contains("Ios Tester"), "tile shows the name: \(tile.label)")
         XCTAssertTrue(tile.label.contains("Quality Engineer"), "tile shows the saved job title: \(tile.label)")
-        tile.tap()
+        for _ in 0..<3 where !app.buttons["Save contact"].exists {
+            tile.tap()
+            _ = app.buttons["Save contact"].waitForExistence(timeout: 8)
+        }
 
         // شاشة البطاقة ورمز QR
         need(app.buttons["Save contact"], "card screen")
