@@ -112,10 +112,16 @@ final class FlowTests: XCTestCase {
         need(app.navigationBars["Edit card"], "editor", timeout: 30)
         shot("02-editor")
         sleep(2)
-        type(app.textFields["Job title"], "Quality Engineer", "job title field")
-        // المحاكي الجديد يعرض تعريفًا بلوحة المفاتيح قد يحجب النقر
+        // المحاكي الجديد يعرض تعريفًا بلوحة المفاتيح قد يبتلع الكتابة أو يحجب النقر: نتأكد أن النص وصل الحقل
+        let job = app.textFields["Job title"]
         let tip = app.buttons["Continue"].firstMatch
-        if tip.exists { tip.tap() }
+        for attempt in 0..<3 {
+            type(job, "Quality Engineer", "job title field")
+            if tip.exists { tip.tap(); sleep(1) }
+            if ((job.value as? String) ?? "").contains("Quality Engineer") { break }
+            print("typing: job title not in the field after attempt \(attempt + 1): \(String(describing: job.value))")
+            shot("typing-retry-\(attempt + 1)")
+        }
         let editor = app.navigationBars["Edit card"]
         for _ in 0..<3 where editor.exists {
             editor.buttons["Save"].tap()
