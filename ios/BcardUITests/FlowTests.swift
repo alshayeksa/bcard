@@ -73,6 +73,27 @@ final class FlowTests: XCTestCase {
         field.typeText(text)
     }
 
+    /// يرجع من شاشة البطاقة بزر الرجوع في الشريط، ويسجّل إن احتاج إلى طريقة أخرى.
+    private func goBack(_ app: XCUIApplication, _ what: String) {
+        let tile = app.buttons["cardTile"].firstMatch
+        print("back: bar buttons = \(app.navigationBars.buttons.allElementsBoundByIndex.map { $0.label + "/" + $0.identifier })")
+        let named = app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Back", "رجوع", "BackButton"])).firstMatch
+        if named.exists {
+            named.tap()
+            if tile.waitForExistence(timeout: 6) {
+                print("back: worked with the labelled back button (\(what))")
+                return
+            }
+        }
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        if tile.waitForExistence(timeout: 6) {
+            print("back: worked with the first bar button (\(what))")
+            return
+        }
+        shot("missing-back-" + what)
+        XCTFail("the back button did not return to the list (" + what + ")")
+    }
+
     func testSignupEditShareDelete() {
         let app = XCUIApplication()
         app.launch()
@@ -125,25 +146,40 @@ final class FlowTests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
         sleep(1)
 
-        // حفظ جهة الاتصال: معاينة النظام لملف vCard
+        // حفظ جهة الاتصال: نموذج النظام «جهة اتصال جديدة» معبّأ ببيانات البطاقة
         app.buttons["Save contact"].tap()
         sleep(6)
         shot("06-contact")
-        for label in ["Done", "Close", "Cancel"] {
-            let button = app.buttons[label].firstMatch
+        // تنبيه إذن جهات الاتصال يظهر من النظام نفسه، خارج التطبيق
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Continue", "Allow Full Access", "Allow", "OK", "Don\u{2019}t Allow"] {
+            let button = springboard.buttons[label].firstMatch
+            if button.exists {
+                button.tap()
+                sleep(2)
+                shot("06-contact-after-" + label)
+                break
+            }
+        }
+        XCTAssertTrue(app.navigationBars["New Contact"].exists || app.staticTexts["Ios"].exists || app.textFields["Ios"].exists,
+                      "the new contact form is shown")
+        for label in ["Cancel", "Close", "Done"] {
+            let button = app.navigationBars.buttons[label].firstMatch
             if button.exists && button.isHittable {
                 button.tap()
                 break
             }
         }
         sleep(1)
-        if !app.buttons["Save contact"].isHittable { app.swipeDown(velocity: .fast) }
-        need(app.buttons["Save contact"], "card screen after contact preview")
+        let discard = app.buttons["Discard Changes"].firstMatch
+        if discard.waitForExistence(timeout: 3) { discard.tap() }
+        sleep(1)
+        need(app.buttons["Save contact"], "card screen after the contact form")
+        XCTAssertTrue(app.buttons["Save contact"].isHittable, "the contact form is closed")
         shot("07-after-contact")
 
         // رجوع، ثم الإعدادات وتغيير اللغة
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        need(app.buttons["cardTile"].firstMatch, "home after back")
+        goBack(app, "english")
         app.tabBars.buttons["Settings"].tap()
         need(app.staticTexts["Account"], "settings")
         shot("08-settings")
@@ -157,8 +193,7 @@ final class FlowTests: XCTestCase {
         app.buttons["cardTile"].firstMatch.tap()
         need(app.buttons["Save contact"], "card screen in arabic app")
         shot("10-card-ar-app")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        need(app.buttons["cardTile"].firstMatch, "home after back in arabic")
+        goBack(app, "arabic")
 
         // حذف الحساب
         app.tabBars.buttons["الإعدادات"].tap()

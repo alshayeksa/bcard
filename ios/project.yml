@@ -41,6 +41,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # نموذج «جهة اتصال جديدة» عند حفظ البطاقة في جهات الاتصال
+        NSContactsUsageDescription: "لحفظ البطاقة في جهات اتصالك. To save the card to your contacts."
         # فتح واتساب من البطاقة
         LSApplicationQueriesSchemes:
           - whatsapp

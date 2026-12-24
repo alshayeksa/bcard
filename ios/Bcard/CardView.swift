@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import QuickLook
 
 /// ما يفعله المستخدم من داخل البطاقة. في المعاينة لا تُمرَّر، فلا تظهر الأزرار.
 struct CardActions {
@@ -426,11 +425,13 @@ struct QRSheet: View {
 private enum CardSheet: Identifiable {
     case qr
     case share(ShareItems)
+    case contact(ContactDraft)
 
     var id: String {
         switch self {
         case .qr: return "qr"
         case .share(let items): return items.id.uuidString
+        case .contact(let draft): return draft.id.uuidString
         }
     }
 }
@@ -444,7 +445,6 @@ struct CardScreen: View {
     @State private var lang: String?
     @State private var busy: String?
     @State private var sheet: CardSheet?
-    @State private var contactFile: URL?
     @State private var confirmDelete = false
 
     var body: some View {
@@ -474,8 +474,14 @@ struct CardScreen: View {
     private func saveContact(_ card: Card, _ l: String) {
         run("save-" + l) {
             let data = try await model.api.vcard(slug: card.slug, lang: l)
-            guard let file = Actions.tempFile(name: card.data.name.tr(l), ext: ".vcf", data: data) else { throw APIError("server_error") }
-            contactFile = file
+            if let draft = ContactDraft(vcard: data) {
+                sheet = .contact(draft)
+            } else if let file = Actions.tempFile(name: card.data.name.tr(l), ext: ".vcf", data: data) {
+                // ملف لم يقرأه النظام: يُشارَك كما هو
+                sheet = .share(ShareItems(items: [file]))
+            } else {
+                throw APIError("server_error")
+            }
         }
     }
 
@@ -548,10 +554,10 @@ struct CardScreen: View {
                 QRSheet(slug: card.slug, lang: shown) { sheet = nil }.presented(model)
             case .share(let share):
                 ShareSheet(items: share.items).presentationDetents([.medium, .large]).ignoresSafeArea()
+            case .contact(let draft):
+                NewContactSheet(contact: draft.contact) { sheet = nil }.ignoresSafeArea()
             }
         }
-        // ملف جهة الاتصال يُعرض بمعاينة النظام، وفيها «إنشاء جهة اتصال جديدة»
-        .quickLookPreview($contactFile)
         .confirmationDialog(L("card.deleteAsk"), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button(L("c.delete"), role: .destructive) { delete() }
             Button(L("c.cancel"), role: .cancel) {}

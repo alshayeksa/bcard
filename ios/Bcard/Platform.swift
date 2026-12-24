@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import Contacts
+import ContactsUI
 
 /// صور البطاقات (/img/<id>) لا تتغير بعد رفعها، فتُحفظ في الذاكرة.
 enum Images {
@@ -120,6 +122,46 @@ enum Actions {
             return url
         } catch {
             return nil
+        }
+    }
+}
+
+/// جهة اتصال مقروءة من ملف vCard، جاهزة للعرض في نموذج «جهة اتصال جديدة».
+struct ContactDraft: Identifiable {
+    let id = UUID()
+    let contact: CNContact
+
+    init?(vcard: Data) {
+        guard let first = (try? CNContactVCardSerialization.contacts(with: vcard))?.first else { return nil }
+        contact = first
+    }
+}
+
+/// نموذج النظام لإضافة جهة اتصال جديدة، معبّأ ببيانات البطاقة. الحفظ يقوم به النظام نفسه.
+struct NewContactSheet: UIViewControllerRepresentable {
+    let contact: CNContact
+    let onDone: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onDone: onDone) }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let form = CNContactViewController(forNewContact: contact)
+        form.contactStore = CNContactStore()
+        form.delegate = context.coordinator
+        return UINavigationController(rootViewController: form)
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+
+    final class Coordinator: NSObject, CNContactViewControllerDelegate {
+        let onDone: () -> Void
+
+        init(onDone: @escaping () -> Void) {
+            self.onDone = onDone
+        }
+
+        func contactViewController(_ viewController: CNContactViewController, didCompleteWith contact: CNContact?) {
+            onDone()
         }
     }
 }

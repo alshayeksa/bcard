@@ -170,7 +170,7 @@ jobs:
         run: |
           xcrun xcresulttool export attachments --path build/ui.xcresult --output-path ui-shots || true
           ls -la ui-shots || true
-          grep -h "cleanup:" build-ui.log || true
+          grep -h -E "cleanup:|back:" build-ui.log || true
 
       - name: Upload UI test results
         if: always()
