@@ -187,17 +187,26 @@ final class FlowTests: XCTestCase {
         }
         XCTAssertTrue(app.navigationBars["New Contact"].exists || app.staticTexts["Ios"].exists || app.textFields["Ios"].exists,
                       "the new contact form is shown")
-        for label in ["Cancel", "Close", "Done"] {
-            let button = app.navigationBars.buttons[label].firstMatch
-            if button.exists && button.isHittable {
-                button.tap()
-                break
+        // أزرار نموذج النظام تتأخر أحيانًا في الظهور: ننتظرها، وإن لم تظهر نسحب النافذة للأسفل
+        let saveContact = app.buttons["Save contact"]
+        for round in 0..<6 where !saveContact.isHittable {
+            var tapped = false
+            for label in ["Cancel", "Close", "Done"] {
+                let button = app.navigationBars.buttons[label].firstMatch
+                if button.exists && button.isHittable {
+                    button.tap()
+                    tapped = true
+                    break
+                }
             }
+            if !tapped && round >= 3 {
+                print("form: no bar button after \(round) rounds, swiping the sheet down")
+                app.swipeDown(velocity: .fast)
+            }
+            let discard = app.buttons["Discard Changes"].firstMatch
+            if discard.waitForExistence(timeout: 3) { discard.tap() }
+            sleep(2)
         }
-        sleep(1)
-        let discard = app.buttons["Discard Changes"].firstMatch
-        if discard.waitForExistence(timeout: 3) { discard.tap() }
-        sleep(1)
         need(app.buttons["Save contact"], "card screen after the contact form")
         XCTAssertTrue(app.buttons["Save contact"].isHittable, "the contact form is closed")
         shot("07-after-contact")

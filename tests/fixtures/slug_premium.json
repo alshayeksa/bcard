@@ -1,7 +1,7 @@
 {
   "ok": false,
   "reason": "slug_premium",
-  "price": 1500,
+  "price": null,
   "category": "name",
   "suggest": "ahmed-sa"
 }

@@ -1,3 +1,4 @@
 {
-  "ok": true
+  "ok": false,
+  "reason": "slug_taken"
 }

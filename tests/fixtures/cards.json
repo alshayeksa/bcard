@@ -1,7 +1,7 @@
 {
   "cards": [
     {
-      "id": "ed47c04e-2765-4fc5-90e0-7328dddff15b",
+      "id": "d2204788-23d5-4605-81c6-c39cf8df9930",
       "slug": "sample-card",
       "data": {
         "name": {
@@ -65,8 +65,8 @@
       "views": 0,
       "saves": 0,
       "contacts": 0,
-      "createdAt": 1798104425,
-      "updatedAt": 1798104425
+      "createdAt": 1798065483,
+      "updatedAt": 1798065484
     }
   ],
   "max": 10
