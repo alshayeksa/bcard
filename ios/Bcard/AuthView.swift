@@ -97,7 +97,7 @@ struct AuthView: View {
                 .buttonStyle(.plain)
                 .padding(.top, 12)
 
-                Text(L("auth.terms")).tj(12).foregroundColor(Palette.muted).multilineTextAlignment(.center)
+                Text(L("auth.terms") + " " + Config.host).tj(12).foregroundColor(Palette.muted).multilineTextAlignment(.center)
                     .padding(.top, 4).padding(.bottom, 24)
             }
             .padding(.horizontal, 22)

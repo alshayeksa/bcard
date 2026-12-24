@@ -107,7 +107,7 @@ fun SettingsTab() {
 
         Section(L("set.about")) {
             SettingRow(Icons.Rounded.Language, L("set.website"), Config.HOST, ltr = true, trailing = Icons.AutoMirrored.Rounded.OpenInNew) {
-                if (!Actions.open(context, Config.BASE)) model.notice = L("card.noApp")
+                if (!Actions.open(context, Config.BASE)) model.fail(L("card.noApp"))
             }
             HorizontalDivider(color = Palette.Line)
             SettingRow(Icons.Rounded.Star, L("set.version"), version, ltr = true)
@@ -177,7 +177,7 @@ fun SettingsTab() {
             }
         }
 
-        Sheet.Logout -> ConfirmDialog(L("set.logout"), L("set.logoutAsk"), L("set.logout"), onDismiss = { sheet = null }, onConfirm = {
+        Sheet.Logout -> ConfirmDialog(L("set.logoutAsk"), L("set.logoutBody"), L("set.logout"), icon = Icons.AutoMirrored.Rounded.Logout, onDismiss = { sheet = null }, onConfirm = {
             sheet = null
             scope.launch { model.logout() }
         })

@@ -1,7 +1,7 @@
 // Generates public/js/icons.js from lucide-static (UI) and simple-icons (brands).
 import fs from 'node:fs';
 import * as si from 'simple-icons';
-const ui = ['phone','mail','globe','map-pin','share-2','qr-code','download','user-plus','plus','trash-2','pencil','eye','copy','check','x','log-out','languages','building-2','link','external-link','settings','users','image','chevron-down','contact','smartphone','shield-check','zap','chart-column','palette','arrow-left','arrow-right','message-circle','briefcase','camera','sparkles'];
+const ui = ['phone','mail','globe','map-pin','share-2','qr-code','download','user-plus','plus','trash-2','pencil','eye','copy','check','x','log-out','languages','building-2','link','external-link','settings','users','image','chevron-down','contact','smartphone','megaphone','shield-check','zap','chart-column','palette','arrow-left','arrow-right','message-circle','briefcase','camera','sparkles'];
 const brands = { linkedin:'siLinkedin', x:'siX', instagram:'siInstagram', snapchat:'siSnapchat', tiktok:'siTiktok', youtube:'siYoutube', telegram:'siTelegram', facebook:'siFacebook', github:'siGithub', whatsapp:'siWhatsapp' };
 const U = {}, B = {};
 for (const n of ui) {

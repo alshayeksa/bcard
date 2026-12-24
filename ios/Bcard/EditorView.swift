@@ -26,7 +26,6 @@ struct EditorView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var logoItem: PhotosPickerItem?
     @State private var preview = false
-    @State private var confirmDiscard = false
     @State private var request: NameRequestTarget?
 
     init(card: Card) {
@@ -45,7 +44,11 @@ struct EditorView: View {
     }
 
     private func back() {
-        if dirty { confirmDiscard = true } else { close() }
+        if dirty {
+            model.ask(AppDialog(icon: "pencil.slash", title: L("ed.discardAsk"), body: L("ed.discardBody"), confirm: L("ed.discard"), cancel: L("ed.keep"), danger: true) { close() })
+        } else {
+            close()
+        }
     }
 
     private func err(_ field: String) -> String? {
@@ -67,12 +70,12 @@ struct EditorView: View {
         if let first = local.first {
             data = clean
             errors = Dictionary(local.map { ($0.field, $0.code) }, uniquingKeysWith: { a, _ in a })
-            model.say(LError(first.code))
+            model.say(LError(first.code), .error)
             return
         }
         if !CardRules.slugValid(slug) {
             slugError = "slug_invalid"
-            model.say(LError("slug_invalid"))
+            model.say(LError("slug_invalid"), .error)
             return
         }
         saving = true
@@ -87,10 +90,10 @@ struct EditorView: View {
                 if e.code == "invalid_card" {
                     data = clean
                     errors = Dictionary(e.fields.map { ($0.field, $0.code) }, uniquingKeysWith: { a, _ in a })
-                    model.say(LError(e.fields.first?.code ?? e.code))
+                    model.say(LError(e.fields.first?.code ?? e.code), .error)
                 } else if e.code.hasPrefix("slug_") {
                     slugError = e.code
-                    model.say(LError(e.code))
+                    model.say(LError(e.code), .error)
                 } else {
                     model.report(e)
                 }
@@ -185,12 +188,6 @@ struct EditorView: View {
         }
         .sheet(item: $request) { target in
             NameRequestSheet(slug: target.id, phone: target.phone) { request = nil }.presented(model)
-        }
-        .confirmationDialog(L("ed.discardAsk"), isPresented: $confirmDiscard, titleVisibility: .visible) {
-            Button(L("ed.discard"), role: .destructive) { close() }
-            Button(L("ed.keep"), role: .cancel) {}
-        } message: {
-            Text(L("ed.discardBody"))
         }
     }
 

@@ -292,3 +292,28 @@ object CardRules {
         return lines.joinToString("\n")
     }
 }
+
+/** رسالة من لوحة التحكم (توعية أو تسويق) تظهر داخل التطبيق. */
+data class AppMessage(val id: String, val title: Bi, val body: Bi, val link: String) {
+    companion object {
+        fun fromJson(o: JSONObject): AppMessage {
+            val t = o.optJSONObject("title")
+            val b = o.optJSONObject("body")
+            return AppMessage(o.str("id"), Bi(t.str("ar"), t.str("en")), Bi(b.str("ar"), b.str("en")), o.str("link"))
+        }
+    }
+}
+
+/** ما يقرؤه التطبيق عند فتحه: أقل رقم بناء مسموح، رابط المتجر، عنوان الموقع، والرسائل. */
+data class AppConfig(val minBuild: Int = 0, val storeUrl: String = "", val siteUrl: String = "", val messages: List<AppMessage> = emptyList()) {
+    /** هل هذه النسخة أقدم من المسموح؟ */
+    fun needsUpdate(build: Int): Boolean = minBuild > 0 && build < minBuild
+
+    companion object {
+        fun fromJson(o: JSONObject): AppConfig {
+            val a = o.optJSONArray("messages")
+            val list = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map(AppMessage::fromJson).filter { it.id.isNotEmpty() }
+            return AppConfig(o.optInt("minBuild", 0), o.str("storeUrl"), o.str("siteUrl"), list)
+        }
+    }
+}

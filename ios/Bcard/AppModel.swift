@@ -68,9 +68,19 @@ struct EditTarget: Identifiable, Equatable {
     let id: String
 }
 
+enum NoticeKind {
+    case success, error
+}
+
 struct Notice: Identifiable, Equatable {
     let id = UUID()
     let text: String
+    var kind = NoticeKind.success
+}
+
+/// النسخة أقدم من المسموح: يُعرض زر التحديث بهذا الرابط.
+struct UpdateInfo: Equatable {
+    let storeUrl: String
 }
 
 @MainActor
@@ -91,6 +101,17 @@ final class AppModel: ObservableObject {
     /// رسالة قصيرة تظهر أسفل الشاشة وتختفي وحدها.
     @Published var notice: Notice?
 
+    /// سؤال تأكيد معروض الآن.
+    @Published var dialog: AppDialog?
+    /// تحديث إلزامي مطلوب.
+    @Published private(set) var update: UpdateInfo?
+    /// رسالة من لوحة التحكم معروضة الآن.
+    @Published private(set) var message: AppMessage?
+    private var lastRemote = Date.distantPast
+    private var remoteBusy = false
+    /// بلا إعدادات من الخادم (وضع العرض واختبار الواجهة الآلي).
+    private let remoteOff: Bool
+
     /// وضع العرض: بيانات نموذجية بلا خادم، لتصوير الشاشات في البناء الآلي فقط.
     let demo: String?
 
@@ -99,7 +120,11 @@ final class AppModel: ObservableObject {
         var mode: String?
         #if DEBUG
         mode = env["BCARD_DEMO"]
+        let noRemote = env["BCARD_NO_REMOTE"] != nil
+        #else
+        let noRemote = false
         #endif
+        remoteOff = noRemote || mode != nil
         let saved = UserDefaults.standard.string(forKey: "lang")
         let device = Locale.preferredLanguages.first?.hasPrefix("ar") == true ? "ar" : "en"
         let first = mode != nil ? (env["BCARD_LANG"] == "en" ? "en" : "ar") : (saved ?? device)
@@ -112,13 +137,73 @@ final class AppModel: ObservableObject {
 
     func card(_ id: String) -> Card? { cards.first { $0.id == id } }
 
-    func say(_ text: String) { notice = Notice(text: text) }
+    func say(_ text: String, _ kind: NoticeKind = .success) { notice = Notice(text: text, kind: kind) }
+
+    func ask(_ dialog: AppDialog) { self.dialog = dialog }
+
+    /// عند عودة التطبيق إلى الواجهة.
+    func activated() {
+        Task { await checkRemote() }
+    }
+
+    /// يقرأ إعدادات التطبيق من الخادم: التحديث الإلزامي، عنوان الموقع، والرسائل.
+    /// تعذّر الاتصال لا يحجب التطبيق.
+    func checkRemote(force: Bool = false) async {
+        guard !remoteOff, !remoteBusy else { return }
+        guard force || update != nil || Date().timeIntervalSince(lastRemote) > 600 else { return }
+        remoteBusy = true
+        defer { remoteBusy = false }
+        var found = try? await api.appConfig(lang: lang)
+        if found == nil, Config.base != Config.defaultBase, let original = try? await api.appConfig(lang: lang, base: Config.defaultBase) {
+            // العنوان المحفوظ لا يجيب: نعود إلى العنوان المبني في التطبيق
+            Config.setBase(Config.defaultBase)
+            found = original
+        }
+        guard var config = found else { return }
+        lastRemote = Date()
+        // عنوان جديد من لوحة التحكم: لا يُعتمد إلا إذا أجاب فعلًا
+        // والعنوان الجديد نفسه يجب أن يعرّف نفسه بهذا العنوان (خادم bcard لا غيره)
+        if let next = Config.cleanBase(config.siteUrl), next != Config.base, let moved = try? await api.appConfig(lang: lang, base: next),
+           Config.cleanBase(moved.siteUrl) == next {
+            Config.setBase(next)
+            config = moved
+            objectWillChange.send()
+        }
+        apply(config)
+    }
+
+    private func apply(_ config: AppConfig) {
+        update = config.needsUpdate(build: Config.build) ? UpdateInfo(storeUrl: config.storeUrl) : nil
+        if update != nil {
+            message = nil
+            dialog = nil
+            return
+        }
+        guard message == nil else { return }
+        let seen = Set(UserDefaults.standard.stringArray(forKey: "seenMessages") ?? [])
+        guard let next = config.messages.first(where: { !seen.contains($0.id) && !($0.title.tr(lang).isEmpty && $0.body.tr(lang).isEmpty) }) else { return }
+        message = next
+        Task { await api.messageEvent(id: next.id, type: "seen") }
+    }
+
+    /// يغلق الرسالة فلا تظهر ثانية على هذا الجهاز. open: فتح رابطها.
+    func closeMessage(open: Bool) {
+        guard let current = message else { return }
+        message = nil
+        var seen = UserDefaults.standard.stringArray(forKey: "seenMessages") ?? []
+        seen.append(current.id)
+        UserDefaults.standard.set(Array(seen.suffix(100)), forKey: "seenMessages")
+        guard open, !current.link.isEmpty else { return }
+        Actions.open(current.link) { [weak self] in self?.say(L("card.noApp"), .error) }
+        Task { await api.messageEvent(id: current.id, type: "click") }
+    }
 
     func start() {
         if let demo = demo {
             startDemo(demo)
             return
         }
+        Task { await checkRemote(force: true) }
         guard api.signedIn else {
             phase = .signedOut
             return
@@ -151,7 +236,7 @@ final class AppModel: ObservableObject {
     func report(_ error: Error) {
         let code = (error as? APIError)?.code ?? "server_error"
         if code == "unauthorized" { signedOut() }
-        say(LError(code))
+        say(LError(code), .error)
     }
 
     private func signedOut() {
@@ -249,6 +334,20 @@ final class AppModel: ObservableObject {
         case "view": path = [.view("demo-1")]
         case "edit": editing = EditTarget(id: "demo-1")
         case "settings": tab = 1
+        case "dialog":
+            path = [.view("demo-1")]
+            dialog = AppDialog(icon: "trash", title: L("card.deleteAsk"), body: L("card.deleteBody"), confirm: L("c.delete"), cancel: L("c.cancel"), danger: true) {}
+        case "notice":
+            notice = Notice(text: LError("network"), kind: .error)
+        case "message":
+            message = AppMessage(json: [
+                "id": "demo",
+                "title": ["ar": "جديد: الروابط المميزة", "en": "New: premium links"],
+                "body": ["ar": "احجز رابطًا قصيرًا باسمك قبل أن يسبقك غيرك.", "en": "Reserve a short link with your name before someone else does."],
+                "link": "https://bcard.alshaye.ai",
+            ])
+        case "update":
+            update = UpdateInfo(storeUrl: "https://bcard.alshaye.ai")
         default: break
         }
         phase = .signedIn

@@ -35,6 +35,33 @@ class ContractTest {
     }
 
     @Test
+    fun decodesAppConfig() {
+        val c = AppConfig.fromJson(fixture("app_config"))
+        assertEquals(20, c.minBuild)
+        assertEquals("https://apps.apple.com/app/id1", c.storeUrl)
+        assertEquals("https://bcard.alshaye.ai", c.siteUrl)
+        assertTrue(c.needsUpdate(19))
+        assertFalse(c.needsUpdate(20))
+        assertFalse("no minimum means no forced update", AppConfig.fromJson(JSONObject()).needsUpdate(1))
+        val m = c.messages.single()
+        assertEquals("a missing language falls back to the other", "عرض خاص", m.title.tr("en"))
+        assertEquals("Discount on premium names", m.body.tr("en"))
+        assertEquals("https://bcard.alshaye.ai/", m.link)
+    }
+
+    @Test
+    fun siteAddressRules() {
+        assertEquals("https://cards.example.com", Config.cleanBase("https://cards.example.com/"))
+        assertEquals("https://cards.example.com", Config.cleanBase("https://cards.example.com"))
+        assertNull("only https is accepted", Config.cleanBase("http://cards.example.com"))
+        assertNull(Config.cleanBase("https://cards.example.com/path"))
+        assertNull(Config.cleanBase("https://user@cards.example.com"))
+        assertNull(Config.cleanBase("javascript:alert(1)"))
+        assertNull(Config.cleanBase(""))
+        assertNull(Config.cleanBase(null))
+    }
+
+    @Test
     fun cardSurvivesRoundTrip() {
         val card = Card.fromJson(fixture("card").getJSONObject("card"))
         assertEquals(card.data, CardData.fromJson(JSONObject(card.data.toJson().toString())))

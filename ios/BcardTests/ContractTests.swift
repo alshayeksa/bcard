@@ -48,6 +48,31 @@ final class ContractTests: XCTestCase {
         XCTAssertTrue(CardRules.validate(card.data).isEmpty)
     }
 
+    func testDecodesAppConfig() throws {
+        let c = AppConfig(json: try fixture("app_config"))
+        XCTAssertEqual(c.minBuild, 20)
+        XCTAssertEqual(c.storeUrl, "https://apps.apple.com/app/id1")
+        XCTAssertEqual(c.siteUrl, "https://bcard.alshaye.ai")
+        XCTAssertTrue(c.needsUpdate(build: 19))
+        XCTAssertFalse(c.needsUpdate(build: 20))
+        XCTAssertFalse(AppConfig(json: [:]).needsUpdate(build: 1), "no minimum means no forced update")
+        let m = try XCTUnwrap(c.messages.first)
+        XCTAssertEqual(m.title.tr("en"), "عرض خاص", "a missing language falls back to the other")
+        XCTAssertEqual(m.body.tr("en"), "Discount on premium names")
+        XCTAssertEqual(m.link, "https://bcard.alshaye.ai/")
+    }
+
+    func testSiteAddressRules() {
+        XCTAssertEqual(Config.cleanBase("https://cards.example.com/"), "https://cards.example.com")
+        XCTAssertEqual(Config.cleanBase("https://cards.example.com"), "https://cards.example.com")
+        XCTAssertNil(Config.cleanBase("http://cards.example.com"), "only https is accepted")
+        XCTAssertNil(Config.cleanBase("https://cards.example.com/path"))
+        XCTAssertNil(Config.cleanBase("https://user@cards.example.com"))
+        XCTAssertNil(Config.cleanBase("javascript:alert(1)"))
+        XCTAssertNil(Config.cleanBase(""))
+        XCTAssertNil(Config.cleanBase(nil))
+    }
+
     func testDecodesUsers() throws {
         let signup = try fixture("signup")
         let u = User(json: try XCTUnwrap(signup["user"] as? [String: Any]))

@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import java.security.KeyStore
+import java.util.UUID
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -101,6 +102,18 @@ class AppModel(context: Context) {
     val scope: CoroutineScope = MainScope()
     val api = Api(KeystoreSessionStore(app))
 
+    init {
+        Config.setBase(prefs.getString("siteUrl", null))
+        val info = runCatching { app.packageManager.getPackageInfo(app.packageName, 0) }.getOrNull()
+        if (info != null) {
+            Config.versionName = info.versionName ?: "1.0"
+            @Suppress("DEPRECATION")
+            Config.build = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+        }
+        // معرّف عشوائي لهذا التثبيت، لعدّ الأجهزة في الإحصائيات فقط
+        Config.deviceId = prefs.getString("deviceId", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("deviceId", it).apply() }
+    }
+
     var lang by mutableStateOf(prefs.getString("lang", null) ?: if (Locale.getDefault().language == "ar") "ar" else "en")
         private set
     var phase by mutableStateOf(Phase.Loading)
@@ -115,14 +128,112 @@ class AppModel(context: Context) {
     /** الشاشات المفتوحة فوق الرئيسية. */
     val stack = mutableStateListOf<Screen>()
 
+    private var noticeText by mutableStateOf<String?>(null)
+
     /** رسالة قصيرة تظهر أسفل الشاشة. */
-    var notice by mutableStateOf<String?>(null)
+    var notice: String?
+        get() = noticeText
+        set(value) {
+            noticeBad = false
+            noticeText = value
+        }
+    var noticeBad by mutableStateOf(false)
+        private set
+
+    /** رسالة خطأ قصيرة أسفل الشاشة. */
+    fun fail(text: String) {
+        noticeText = text
+        noticeBad = true
+    }
+
+    /** رابط المتجر عند وجوب التحديث (قد يكون فارغًا)، أو null إن كانت النسخة مسموحة. */
+    var update by mutableStateOf<String?>(null)
+        private set
+
+    /** رسالة من لوحة التحكم معروضة الآن. */
+    var message by mutableStateOf<AppMessage?>(null)
+        private set
+
+    /** يزيد عند تغيّر عنوان الموقع لتُعاد كتابة الروابط المعروضة. */
+    var baseVersion by mutableStateOf(0)
+        private set
+    private var lastRemote = 0L
+    private var remoteBusy = false
 
     val l10n: L10n get() = L10n(lang)
 
     fun card(id: String): Card? = cards.firstOrNull { it.id == id }
 
+    /** عند عودة التطبيق إلى الواجهة. */
+    fun activated() {
+        scope.launch { checkRemote(false) }
+    }
+
+    /**
+     * يقرأ إعدادات التطبيق من الخادم: التحديث الإلزامي، عنوان الموقع، والرسائل.
+     * تعذّر الاتصال لا يحجب التطبيق.
+     */
+    private suspend fun checkRemote(force: Boolean) {
+        if (remoteBusy) return
+        val now = System.currentTimeMillis()
+        if (!force && update == null && now - lastRemote < 600_000) return
+        remoteBusy = true
+        try {
+            var found = runCatching { api.appConfig(lang) }.getOrNull()
+            if (found == null && Config.BASE != Config.DEFAULT_BASE) {
+                // العنوان المحفوظ لا يجيب: نعود إلى العنوان المبني في التطبيق
+                found = runCatching { api.appConfig(lang, Config.DEFAULT_BASE) }.getOrNull()
+                if (found != null) saveBase(Config.DEFAULT_BASE)
+            }
+            var config = found ?: return
+            lastRemote = now
+            // عنوان جديد من لوحة التحكم: لا يُعتمد إلا إذا أجاب فعلًا
+            val next = Config.cleanBase(config.siteUrl)
+            if (next != null && next != Config.BASE) {
+                // والعنوان الجديد نفسه يجب أن يعرّف نفسه بهذا العنوان (خادم bcard لا غيره)
+                runCatching { api.appConfig(lang, next) }.getOrNull()?.takeIf { Config.cleanBase(it.siteUrl) == next }?.let {
+                    saveBase(next)
+                    config = it
+                }
+            }
+            apply(config)
+        } finally {
+            remoteBusy = false
+        }
+    }
+
+    private fun saveBase(value: String) {
+        if (!Config.setBase(value)) return
+        prefs.edit().apply { if (value == Config.DEFAULT_BASE) remove("siteUrl") else putString("siteUrl", value) }.apply()
+        baseVersion++
+    }
+
+    private fun apply(config: AppConfig) {
+        update = if (config.needsUpdate(Config.build)) config.storeUrl else null
+        if (update != null) {
+            message = null
+            return
+        }
+        if (message != null) return
+        val seen = prefs.getStringSet("seenMessages", emptySet()) ?: emptySet()
+        val next = config.messages.firstOrNull { it.id !in seen && !(it.title.tr(lang).isEmpty() && it.body.tr(lang).isEmpty()) } ?: return
+        message = next
+        scope.launch { api.messageEvent(next.id, "seen") }
+    }
+
+    /** يغلق الرسالة فلا تظهر ثانية على هذا الجهاز، ويعيد رابطها إن طُلب فتحه. */
+    fun closeMessage(open: Boolean): String? {
+        val current = message ?: return null
+        message = null
+        val seen = (prefs.getStringSet("seenMessages", emptySet()) ?: emptySet()) + current.id
+        prefs.edit().putStringSet("seenMessages", seen.toList().takeLast(100).toSet()).apply()
+        if (!open || current.link.isEmpty()) return null
+        scope.launch { api.messageEvent(current.id, "click") }
+        return current.link
+    }
+
     fun start() {
+        scope.launch { checkRemote(true) }
         if (!api.signedIn) {
             phase = Phase.SignedOut
             return
@@ -149,7 +260,7 @@ class AppModel(context: Context) {
     /** يعرض الخطأ، ويعيد المستخدم إلى الدخول إن انتهت جلسته. */
     fun report(e: ApiException) {
         if (e.code == "unauthorized") signedOut()
-        notice = l10n.error(e.code)
+        fail(l10n.error(e.code))
     }
 
     private fun signedOut() {

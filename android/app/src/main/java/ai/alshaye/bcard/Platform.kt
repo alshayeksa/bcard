@@ -179,6 +179,32 @@ object Actions {
         return start(context, Intent.createChooser(send, null))
     }
 
+    /** هل يُحفظ في المعرض بلا إذن؟ (أندرويد 10 وما بعده) */
+    val canSaveToGallery: Boolean get() = android.os.Build.VERSION.SDK_INT >= 29
+
+    /** يحفظ صورة البطاقة في معرض الصور (Pictures/bcard). */
+    fun saveToGallery(context: Context, name: String, png: ByteArray): Boolean {
+        if (!canSaveToGallery) return false
+        val resolver = context.contentResolver
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName(name, ".png"))
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/bcard")
+            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        return try {
+            resolver.openOutputStream(uri)?.use { it.write(png) } ?: throw java.io.IOException("no stream")
+            values.clear()
+            values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            true
+        } catch (_: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            false
+        }
+    }
+
     /** يفتح ملف vCard في تطبيق جهات الاتصال ليحفظه المستخدم. */
     fun openVcard(context: Context, name: String, vcf: ByteArray): Boolean {
         val uri = sharedFile(context, fileName(name, ".vcf"), vcf)

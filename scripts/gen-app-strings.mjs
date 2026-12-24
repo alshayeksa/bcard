@@ -37,7 +37,13 @@ const S = {
   'auth.signupTitle': ['أنشئ بطاقتك في دقيقة', 'Create your card in a minute'],
   'auth.toSignup': ['ليس لديك حساب؟ أنشئ حساباً', 'No account? Create one'],
   'auth.toLogin': ['لديك حساب؟ سجّل الدخول', 'Have an account? Log in'],
-  'auth.terms': ['حسابك يعمل في التطبيق وعلى الموقع bcard.alshaye.ai', 'Your account works in the app and on bcard.alshaye.ai'],
+  'auth.terms': ['حسابك يعمل في التطبيق وعلى الموقع', 'Your account works in the app and on'],
+
+  'up.title': ['يتوفر تحديث ضروري', 'An update is required'],
+  'up.body': ['حدّث bcard لتواصل استخدام بطاقاتك ومشاركتها.', 'Update bcard to keep using and sharing your cards.'],
+  'up.button': ['تحديث', 'Update'],
+  'up.noLink': ['حدّث التطبيق من المتجر ثم افتحه من جديد.', 'Update the app from the store, then open it again.'],
+  'msg.open': ['عرض التفاصيل', 'View details'],
 
   'tab.cards': ['بطاقاتي', 'My cards'],
   'tab.settings': ['الإعدادات', 'Settings'],
@@ -72,6 +78,9 @@ const S = {
   'card.deleteAsk': ['حذف هذه البطاقة؟', 'Delete this card?'],
   'card.deleteBody': ['سيتوقف رابطها عن العمل ولا يمكن التراجع.', 'Its link will stop working. This cannot be undone.'],
   'card.deleted': ['حُذفت البطاقة', 'Card deleted'],
+  'card.saveImage': ['حفظ الصورة في المعرض', 'Save image to gallery'],
+  'card.imageSaved': ['حُفظت صورة البطاقة في المعرض', 'Card image saved to your gallery'],
+  'card.imageFailed': ['تعذّر حفظ الصورة', 'Could not save the image'],
   'card.preview': ['معاينة', 'Preview'],
   'card.previewNote': ['معاينة قبل الحفظ', 'Preview before saving'],
   'card.noApp': ['لا يوجد تطبيق يفتح هذا', 'No app can open this'],
@@ -163,6 +172,7 @@ const S = {
   'set.pwChanged': ['تم تغيير كلمة المرور', 'Password changed'],
   'set.logout': ['تسجيل الخروج', 'Log out'],
   'set.logoutAsk': ['تسجيل الخروج من هذا الجهاز؟', 'Log out of this device?'],
+  'set.logoutBody': ['ستحتاج إلى بريدك وكلمة المرور للدخول مجددًا.', 'You will need your email and password to log in again.'],
   'set.delete': ['حذف الحساب', 'Delete account'],
   'set.deleteBody': ['سيُحذف حسابك وجميع بطاقاتك وصورك نهائياً، وتتوقف روابطها عن العمل. اكتب كلمة المرور للتأكيد.', 'Your account, all your cards and images will be deleted permanently and their links will stop working. Enter your password to confirm.'],
   'set.deleted': ['تم حذف الحساب', 'Account deleted'],
@@ -237,7 +247,7 @@ let missing = 0;
 for (const file of [...walk(path.join(root, 'android/app/src/main'), '.kt'), ...walk(path.join(root, 'ios/Bcard'), '.swift')]) {
   const src = fs.readFileSync(file, 'utf8');
   // Any quoted text shaped like a key counts, so keys chosen by an if/else are checked too. A trailing dot is a prefix.
-  for (const m of src.matchAll(/"((?:app|c|auth|tab|home|card|ed|pr|set|t|e)\.[a-zA-Z0-9_.]*[a-zA-Z0-9_])"/g)) {
+  for (const m of src.matchAll(/"((?:app|c|auth|tab|home|card|ed|pr|set|up|msg|t|e)\.[a-zA-Z0-9_.]*[a-zA-Z0-9_])"/g)) {
     used.add(m[1]);
     if (!S[m[1]]) { missing++; console.log(`MISSING ${m[1]}  (${path.relative(root, file)})`); }
   }

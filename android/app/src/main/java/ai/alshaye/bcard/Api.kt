@@ -13,9 +13,36 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 object Config {
-    const val HOST = "bcard.alshaye.ai"
-    const val BASE = "https://$HOST"
-    const val USER_AGENT = "bcard-android/1.0"
+    /** العنوان المبني في التطبيق: يبقى مرجعًا دائمًا إن تعذّر الوصول إلى العنوان المحفوظ. */
+    const val DEFAULT_BASE = "https://bcard.alshaye.ai"
+
+    /** عنوان الموقع الحالي. يتغيّر من لوحة التحكم (إعدادات التطبيق) ويُحفظ على الجهاز. */
+    @Volatile
+    var BASE: String = DEFAULT_BASE
+        private set
+    val HOST: String get() = BASE.removePrefix("https://")
+
+    var versionName: String = "1.0"
+    var build: Int = 0
+    var deviceId: String = ""
+    val USER_AGENT: String get() = "bcard-android/$versionName"
+
+    /** عنوان https بلا مسار، أو null إن لم يكن صالحًا. */
+    fun cleanBase(value: String?): String? {
+        val u = try { java.net.URI(value?.trim().orEmpty()) } catch (_: Exception) { return null }
+        val host = u.host?.takeIf { it.isNotEmpty() } ?: return null
+        if (u.scheme != "https" || u.userInfo != null || u.rawQuery != null || u.rawFragment != null) return null
+        if (!u.rawPath.isNullOrEmpty() && u.rawPath != "/") return null
+        return "https://" + host + if (u.port > 0) ":" + u.port else ""
+    }
+
+    /** يعتمد العنوان إن كان صالحًا، ويعيد true إن تغيّر. */
+    fun setBase(value: String?): Boolean {
+        val clean = cleanBase(value) ?: return false
+        if (clean == BASE) return false
+        BASE = clean
+        return true
+    }
 
     fun cardUrl(slug: String): String = "$BASE/$slug"
     fun cardLabel(slug: String): String = "$HOST/$slug"
@@ -33,7 +60,10 @@ class ApiException(val code: String, val status: Int = 0, val fields: List<Field
  * عميل واجهة bcard. الخادم يعرّف المستخدم بكعكة sid، ويرفض أي طلب كتابة لا يحمل Origin الموقع،
  * فالتطبيق يرسل الاثنين بنفسه.
  */
-class Api(private val store: SessionStore, private val base: String = Config.BASE, client: OkHttpClient? = null) {
+class Api(private val store: SessionStore, private val fixedBase: String? = null, client: OkHttpClient? = null) {
+    /** عنوان الخادم: ثابت في الاختبارات، وإلا فهو عنوان الموقع الحالي. */
+    private val base: String get() = fixedBase ?: Config.BASE
+
     private val http = client ?: OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -42,7 +72,8 @@ class Api(private val store: SessionStore, private val base: String = Config.BAS
 
     val signedIn: Boolean get() = !store.sid.isNullOrEmpty()
 
-    private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun call(method: String, path: String, body: JSONObject? = null, other: String? = null): JSONObject = withContext(Dispatchers.IO) {
+        val base = other ?: base
         val rb = Request.Builder().url(base + "/api" + path)
             .header("Accept", "application/json")
             .header("User-Agent", Config.USER_AGENT)
@@ -136,6 +167,15 @@ class Api(private val store: SessionStore, private val base: String = Config.BAS
     suspend fun myNames(): MyNames = MyNames.fromJson(call("GET", "/my-names"))
 
     suspend fun image(path: String): ByteArray = bytes(base + path)
+
+    /** إعدادات التطبيق من الخادم. other: لتجربة عنوان آخر قبل اعتماده. */
+    suspend fun appConfig(lang: String, other: String? = null): AppConfig =
+        AppConfig.fromJson(call("GET", "/app/config?p=android&b=${Config.build}&v=${enc(Config.versionName)}&l=$lang&d=${enc(Config.deviceId)}", null, other))
+
+    /** type: seen | click */
+    suspend fun messageEvent(id: String, type: String) {
+        runCatching { call("POST", "/app/event", JSONObject().put("id", id).put("type", type)) }
+    }
 
     suspend fun vcard(slug: String, lang: String): ByteArray = bytes("$base/$slug/vcard.vcf?lang=$lang")
 

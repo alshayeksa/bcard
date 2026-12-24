@@ -1,6 +1,21 @@
 package ai.alshaye.bcard.ui
 
+import ai.alshaye.bcard.Actions
+import ai.alshaye.bcard.AppMessage
 import ai.alshaye.bcard.CardData
+import ai.alshaye.bcard.LocalModel
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
 import ai.alshaye.bcard.CardRules
 import ai.alshaye.bcard.LocalL10n
 import ai.alshaye.bcard.rememberRemoteImage
@@ -302,21 +317,98 @@ fun BrandMark(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+/** بطاقة النافذة: أيقونة في دائرة ثم المحتوى. */
 @Composable
-fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, danger: Boolean = false, dismiss: String? = null) {
-    val L = LocalL10n.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = { Text(body, style = MaterialTheme.typography.bodyLarge, color = Palette.Muted) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(confirm, color = if (danger) Palette.Danger else Palette.Emerald, style = MaterialTheme.typography.labelLarge) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(dismiss ?: L("c.cancel"), color = Palette.Muted, style = MaterialTheme.typography.labelLarge) } },
-        containerColor = Palette.Surface,
-        shape = RoundedCornerShape(24.dp),
-    )
+private fun DialogCard(icon: ImageVector, danger: Boolean, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Palette.Surface).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            icon, null,
+            Modifier.size(60.dp).clip(CircleShape).background(if (danger) Palette.DangerSoft else Palette.Mint).padding(17.dp),
+            tint = if (danger) Palette.Danger else Palette.Emerald,
+        )
+        Spacer(Modifier.height(14.dp))
+        content()
+    }
 }
 
-/** حوار بنموذج: عنوان، محتوى، زر تأكيد يعرض التحميل. */
+/** سؤال تأكيد بتصميم التطبيق. */
+@Composable
+fun ConfirmDialog(
+    title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
+    danger: Boolean = false, dismiss: String? = null, icon: ImageVector? = null,
+) {
+    val L = LocalL10n.current
+    Dialog(onDismissRequest = onDismiss) {
+        DialogCard(icon ?: if (danger) Icons.Rounded.DeleteOutline else Icons.Rounded.HelpOutline, danger) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = Palette.Ink, textAlign = TextAlign.Center)
+            if (body.isNotEmpty()) Text(body, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge, color = Palette.Muted, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+            PrimaryButton(confirm, onConfirm, Modifier.fillMaxWidth(), brush = if (danger) SolidColor(Palette.Danger) else Palette.Brand)
+            Spacer(Modifier.height(8.dp))
+            GhostButton(dismiss ?: L("c.cancel"), onDismiss, Modifier.fillMaxWidth(), color = Palette.Muted)
+        }
+    }
+}
+
+/** رسالة من لوحة التحكم: عنوان ونص، وزر يفتح الرابط إن وُجد. */
+@Composable
+fun MessageDialog(message: AppMessage) {
+    val L = LocalL10n.current
+    val model = LocalModel.current
+    val context = LocalContext.current
+    val title = message.title.tr(L.lang)
+    val text = message.body.tr(L.lang)
+    Dialog(onDismissRequest = { model.closeMessage(false) }) {
+        DialogCard(Icons.Rounded.Campaign, false) {
+            if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.titleLarge, color = Palette.Ink, textAlign = TextAlign.Center)
+            if (text.isNotEmpty()) {
+                Text(
+                    text, Modifier.padding(top = 6.dp).heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodyLarge, color = Palette.Muted, textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            if (message.link.isNotEmpty()) {
+                PrimaryButton(L("msg.open"), {
+                    val link = model.closeMessage(true)
+                    if (link != null && !Actions.open(context, link)) model.fail(L("card.noApp"))
+                }, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.OpenInNew)
+                Spacer(Modifier.height(8.dp))
+                GhostButton(L("c.close"), { model.closeMessage(false) }, Modifier.fillMaxWidth(), color = Palette.Muted)
+            } else {
+                PrimaryButton(L("c.ok"), { model.closeMessage(false) }, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/** شاشة تحجب التطبيق حتى يُحدَّث إلى نسخة مسموحة. */
+@Composable
+fun UpdateRequiredScreen(storeUrl: String) {
+    val L = LocalL10n.current
+    val model = LocalModel.current
+    val context = LocalContext.current
+    Column(
+        Modifier.fillMaxSize().background(Palette.Paper).systemBarsPadding().padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.weight(1f))
+        BrandMark(88.dp)
+        Text(L("up.title"), Modifier.padding(top = 22.dp), style = MaterialTheme.typography.headlineSmall, color = Palette.Ink, textAlign = TextAlign.Center)
+        Text(L("up.body"), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge, color = Palette.Muted, textAlign = TextAlign.Center)
+        Spacer(Modifier.weight(1f))
+        if (storeUrl.isEmpty()) {
+            Text(L("up.noLink"), style = MaterialTheme.typography.bodyLarge, color = Palette.Emerald, textAlign = TextAlign.Center)
+        } else {
+            PrimaryButton(L("up.button"), { if (!Actions.open(context, storeUrl)) model.fail(L("card.noApp")) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.SystemUpdate)
+        }
+    }
+}
+
+/** نافذة بنموذج بتصميم التطبيق: عنوان، حقول، زر تأكيد يعرض التحميل. */
 @Composable
 fun FormDialog(
     title: String,
@@ -329,20 +421,17 @@ fun FormDialog(
     content: @Composable () -> Unit,
 ) {
     val L = LocalL10n.current
-    AlertDialog(
-        onDismissRequest = { if (!loading) onDismiss() },
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { content() } },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = confirmEnabled && !loading) {
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.Emerald)
-                else Text(confirm, color = if (!confirmEnabled) Palette.Muted else if (danger) Palette.Danger else Palette.Emerald, style = MaterialTheme.typography.labelLarge)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !loading) { Text(L("c.cancel"), color = Palette.Muted, style = MaterialTheme.typography.labelLarge) } },
-        containerColor = Palette.Surface,
-        shape = RoundedCornerShape(24.dp),
-    )
+    Dialog(onDismissRequest = { if (!loading) onDismiss() }) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Palette.Surface).padding(22.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = if (danger) Palette.Danger else Palette.Ink)
+            Spacer(Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+            Spacer(Modifier.height(18.dp))
+            PrimaryButton(confirm, onConfirm, Modifier.fillMaxWidth(), loading = loading, enabled = confirmEnabled, brush = if (danger) SolidColor(Palette.Danger) else Palette.Brand)
+            Spacer(Modifier.height(8.dp))
+            GhostButton(L("c.cancel"), onDismiss, Modifier.fillMaxWidth(), color = Palette.Muted, enabled = !loading)
+        }
+    }
 }
 
 /** شريط علوي بسيط: زر في البداية، عنوان، وأزرار في النهاية. */

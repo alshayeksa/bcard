@@ -1,6 +1,7 @@
 import { t, getLang, setLang, applyI18n, onLang } from './i18n.js';
 import { renderCard, sanitizeCard, validateCard, esc, THEMES, SOCIALS, PHONE_TYPES, EMAIL_TYPES, LIMITS, initials, tr } from './card-core.js';
 import { icon } from './icons.js';
+import { adminTabs, isAdminPage, renderAdminPage } from './admin.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -610,7 +611,7 @@ async function renderAdmin() {
   const grants = d.grants.length ? d.grants.map((g) => `<div class="adm-row"><div><b class="adm-slug" dir="ltr">/${esc(g.slug)}</b> <span class="chip ${g.used ? 'granted' : 'new'}">${esc(t(g.used ? 'ad.used' : 'ad.unused'))}</span><div class="ct-meta"><span dir="ltr">${esc(g.email || '')}</span><span>${esc(fmtDate(g.createdAt))}</span></div></div>
       <div class="ct-actions"><button type="button" class="btn btn-ghost btn-sm" data-a="ad-revoke" data-v="${esc(g.slug)}">${esc(t('ad.revoke'))}</button></div></div>`).join('') : `<p class="hint">${esc(t('ad.noGrants'))}</p>`;
   const cats = ['name', 'job', 'place', 'generic', 'brand'].map((c) => opt(c, t('ad.cat.' + c), 'generic')).join('');
-  shell('admin', `<div id="ad-root"><div class="page-head"><div><h1>${esc(t('ad.title'))}</h1><p>${esc(t('ad.sub'))} · ${esc(t('ad.totals'))}: ${d.totals.users} / ${d.totals.cards}</p></div></div>
+  shell('admin', `<div id="ad-root">${adminTabs('')}<div class="page-head"><div><h1>${esc(t('ad.title'))}</h1><p>${esc(t('ad.sub'))} · ${esc(t('ad.totals'))}: ${d.totals.users} / ${d.totals.cards}</p></div></div>
     <section class="panel"><div class="panel-h">${icon('sparkles', 20)}<h2>${esc(t('ad.requests'))}</h2></div><div class="adm-list">${reqs}</div></section>
     <section class="panel"><div class="panel-h">${icon('chart-column', 20)}<h2>${esc(t('ad.prices'))}</h2></div><div class="adm-prices">${prices}</div><p class="hint" style="margin-top:10px">${esc(t('ad.priceHint'))}</p></section>
     <section class="panel"><div class="panel-h">${icon('link', 20)}<h2>${esc(t('ad.tools'))}</h2></div>
@@ -633,6 +634,18 @@ async function renderAdmin() {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(e.target).entries());
     try { await api('POST', '/admin/grant', { slug: v.slug.trim().toLowerCase(), email: v.email.trim() }); toast(t('ad.saved')); renderAdmin(); } catch (ex) { toast(errText(ex), true); }
+  });
+}
+
+// The app pages of the admin area: settings, messages, statistics (public/js/admin.js).
+async function renderAdminExtra(name) {
+  state.view = 'admin:' + name;
+  if (!state.user.isAdmin) { location.replace('#cards'); return; }
+  if (!$('#adx-root')) shell('admin', loadingHtml());
+  await renderAdminPage(name, {
+    api, toast, errText, confirmDialog, fmtDate, download, $,
+    shell: (inner) => { if (state.view === 'admin:' + name) shell('admin', `<div id="adx-root">${inner}</div>`); },
+    rerender: () => (state.view === 'admin:' + name ? renderAdminExtra(name) : undefined),
   });
 }
 
@@ -856,7 +869,7 @@ function route() {
   if (!(name === 'edit' && arg)) state.ed = null;
   if (name === 'edit' && arg) return openEditor(arg);
   if (name === 'settings') return renderSettings();
-  if (name === 'admin') return renderAdmin();
+  if (name === 'admin') return arg && isAdminPage(arg) ? renderAdminExtra(arg) : renderAdmin();
   if (name !== 'cards') { location.replace('#cards'); return; }
   return renderCards();
 }
@@ -868,6 +881,7 @@ function rerender() {
   if (state.view === 'contacts') return renderContacts();
   if (state.view === 'settings') return renderSettings();
   if (state.view === 'admin') return renderAdmin();
+  if (state.view.startsWith('admin:')) return renderAdminExtra(state.view.slice(6));
 }
 
 window.addEventListener('hashchange', route);

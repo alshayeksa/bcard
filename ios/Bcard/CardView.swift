@@ -26,7 +26,7 @@ struct CardContent: View {
     private func T(_ key: String) -> String { LL(key, lang) }
 
     private func open(_ url: String) {
-        Actions.open(url) { model.say(L("card.noApp")) }
+        Actions.open(url) { model.say(L("card.noApp"), .error) }
     }
 
     var body: some View {
@@ -445,7 +445,6 @@ struct CardScreen: View {
     @State private var lang: String?
     @State private var busy: String?
     @State private var sheet: CardSheet?
-    @State private var confirmDelete = false
 
     var body: some View {
         Group {
@@ -489,9 +488,10 @@ struct CardScreen: View {
         run("image") {
             let photo = await Images.load(model.api, card.data.photo)
             let logo = await Images.load(model.api, card.data.logo)
+            // صورة (لا ملف): فتعرض نافذة المشاركة «حفظ الصورة» في تطبيق الصور
             guard let png = CardImage.png(data: card.data, lang: l, slug: card.slug, photo: photo, logo: logo),
-                  let file = Actions.tempFile(name: card.data.name.tr(l), ext: ".png", data: png) else { throw APIError("server_error") }
-            sheet = .share(ShareItems(items: [file, CardRules.cardText(card.data, l, Config.cardUrl(card.slug))]))
+                  let image = UIImage(data: png) else { throw APIError("server_error") }
+            sheet = .share(ShareItems(items: [image, CardRules.cardText(card.data, l, Config.cardUrl(card.slug))]))
         }
     }
 
@@ -539,9 +539,11 @@ struct CardScreen: View {
                         model.say(L("c.copied"))
                     } label: { Label(L("card.copyLink"), systemImage: "doc.on.doc") }
                     Button {
-                        Actions.open(url) { model.say(L("card.noApp")) }
+                        Actions.open(url) { model.say(L("card.noApp"), .error) }
                     } label: { Label(L("card.openWeb"), systemImage: "safari") }
-                    Button(role: .destructive) { confirmDelete = true } label: { Label(L("card.delete"), systemImage: "trash") }
+                    Button(role: .destructive) {
+                        model.ask(AppDialog(icon: "trash", title: L("card.deleteAsk"), body: L("card.deleteBody"), confirm: L("c.delete"), cancel: L("c.cancel"), danger: true) { delete() })
+                    } label: { Label(L("card.delete"), systemImage: "trash") }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -557,12 +559,6 @@ struct CardScreen: View {
             case .contact(let draft):
                 NewContactSheet(contact: draft.contact) { sheet = nil }.ignoresSafeArea()
             }
-        }
-        .confirmationDialog(L("card.deleteAsk"), isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button(L("c.delete"), role: .destructive) { delete() }
-            Button(L("c.cancel"), role: .cancel) {}
-        } message: {
-            Text(L("card.deleteBody"))
         }
     }
 }

@@ -325,20 +325,34 @@ struct NoticeOverlay: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
             if let notice = model.notice {
-                Text(notice.text)
-                    .tj(14, .medium)
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(Palette.ink)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                let bad = notice.kind == .error
+                HStack(spacing: 11) {
+                    Image(systemName: bad ? "exclamationmark" : "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 26, height: 26)
+                        .background(bad ? Palette.danger : Palette.emerald2)
+                        .clipShape(Circle())
+                        .accessibilityHidden(true)
+                    Text(notice.text)
+                        .tj(14.5, .medium)
+                        .multilineTextAlignment(.leading)
+                        .foregroundColor(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                    .padding(.leading, 12)
+                    .padding(.trailing, 18)
+                    .padding(.vertical, 11)
+                    .background(Palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(bad ? Palette.danger.opacity(0.25) : Palette.line, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 76)
-                    .transition(.opacity)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task(id: notice.id) {
                         try? await Task.sleep(nanoseconds: 3_200_000_000)
-                        if model.notice?.id == notice.id { model.notice = nil }
+                        if model.demo == nil, model.notice?.id == notice.id { model.notice = nil }
                     }
                     .accessibilityAddTraits(.isStaticText)
             }

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MailOutline
@@ -118,7 +119,7 @@ fun CardContent(data: CardData, lang: String, onLang: ((String) -> Unit)?, actio
     val address = data.address.tr(lang)
     val logo = rememberRemoteImage(data.logo)
     fun run(ok: Boolean) {
-        if (!ok) model.notice = model.l10n("card.noApp")
+        if (!ok) model.fail(model.l10n("card.noApp"))
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides if (lang == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -319,7 +320,7 @@ fun CardViewScreen(cardId: String) {
         busy = key
         scope.launch {
             try {
-                if (!block()) model.notice = L("card.noApp")
+                if (!block()) model.fail(L("card.noApp"))
             } catch (e: ApiException) {
                 model.report(e)
             } finally {
@@ -331,7 +332,7 @@ fun CardViewScreen(cardId: String) {
     val actions = CardActions(
         saveContact = { l -> task("save-$l") { Actions.openVcard(context, data.name.tr(l), model.api.vcard(card.slug, l)) } },
         shareCard = { l -> task("image") { Actions.shareImage(context, data.name.tr(l), CardImage.png(context, model.api, data, l, card.slug), CardRules.cardText(data, l, url)) } },
-        shareLink = { if (!Actions.shareText(context, url)) model.notice = L("card.noApp") },
+        shareLink = { if (!Actions.shareText(context, url)) model.fail(L("card.noApp")) },
         showQr = { qr = true },
         busy = busy,
     )
@@ -343,7 +344,17 @@ fun CardViewScreen(cardId: String) {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, L("c.more"), tint = Palette.Ink) }
                 DropdownMenu(menu, { menu = false }, containerColor = Palette.Surface) {
                     DropdownMenuItem({ Text(L("card.copyLink")) }, { menu = false; Actions.copy(context, url); model.notice = L("c.copied") }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
-                    DropdownMenuItem({ Text(L("card.openWeb")) }, { menu = false; if (!Actions.open(context, url)) model.notice = L("card.noApp") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) })
+                    if (Actions.canSaveToGallery) {
+                        DropdownMenuItem({ Text(L("card.saveImage")) }, {
+                            menu = false
+                            task("gallery") {
+                                val ok = Actions.saveToGallery(context, data.name.tr(lang), CardImage.png(context, model.api, data, lang, card.slug))
+                                if (ok) model.notice = L("card.imageSaved") else model.fail(L("card.imageFailed"))
+                                true
+                            }
+                        }, leadingIcon = { Icon(Icons.Rounded.Image, null) })
+                    }
+                    DropdownMenuItem({ Text(L("card.openWeb")) }, { menu = false; if (!Actions.open(context, url)) model.fail(L("card.noApp")) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) })
                     DropdownMenuItem({ Text(L("card.delete"), color = Palette.Danger) }, { menu = false; confirmDelete = true }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Palette.Danger) })
                 }
             }

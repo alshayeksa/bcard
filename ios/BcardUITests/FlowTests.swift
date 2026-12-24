@@ -96,6 +96,8 @@ final class FlowTests: XCTestCase {
 
     func testSignupEditShareDelete() {
         let app = XCUIApplication()
+        // بلا رسائل لوحة التحكم ولا شاشة التحديث: الاختبار يتبع مسارًا ثابتًا
+        app.launchEnvironment["BCARD_NO_REMOTE"] = "1"
         app.launch()
 
         // إنشاء حساب
@@ -145,6 +147,22 @@ final class FlowTests: XCTestCase {
         shot("05-qr")
         app.buttons["Close"].firstMatch.tap()
         sleep(1)
+
+        // مشاركة البطاقة كصورة: نافذة المشاركة تعرض «حفظ الصورة» (في تطبيق الصور)
+        app.buttons["Share card"].firstMatch.tap()
+        let saveImage = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Save Image")).firstMatch
+        // النافذة تفتح بنصف ارتفاعها: نرفعها ليظهر صف «حفظ الصورة»
+        if !saveImage.waitForExistence(timeout: 20) {
+            app.swipeUp()
+            sleep(2)
+        }
+        let offered = saveImage.waitForExistence(timeout: 10)
+        shot("05b-share-image")
+        XCTAssertTrue(offered, "the share sheet offers Save Image")
+        let closeShare = app.buttons["Close"].firstMatch
+        if closeShare.exists { closeShare.tap() } else { app.swipeDown(velocity: .fast) }
+        sleep(2)
+        if !app.buttons["Save contact"].isHittable { app.swipeDown(velocity: .fast); sleep(2) }
 
         // حفظ جهة الاتصال: نموذج النظام «جهة اتصال جديدة» معبّأ ببيانات البطاقة
         app.buttons["Save contact"].tap()

@@ -4,6 +4,7 @@ import UIKit
 @main
 struct BcardApp: App {
     @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         Tajawal.applyUIKitFonts()
@@ -12,8 +13,12 @@ struct BcardApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .dialogLayer()
                 .presented(model)
                 .task { model.start() }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active { model.activated() }
+                }
         }
     }
 }
@@ -32,13 +37,17 @@ struct RootView: View {
     var body: some View {
         ZStack {
             Palette.paper.ignoresSafeArea()
-            switch model.phase {
-            case .loading: SplashView()
-            case .offline: OfflineView()
-            case .signedOut: AuthView()
-            case .signedIn:
-                // تغيير اللغة يعيد بناء الشاشات لتأخذ النصوص والاتجاه الجديدين
-                MainView().id(model.lang)
+            if let update = model.update {
+                UpdateRequiredView(info: update)
+            } else {
+                switch model.phase {
+                case .loading: SplashView()
+                case .offline: OfflineView()
+                case .signedOut: AuthView()
+                case .signedIn:
+                    // تغيير اللغة يعيد بناء الشاشات لتأخذ النصوص والاتجاه الجديدين
+                    MainView().id(model.lang)
+                }
             }
         }
     }
@@ -109,6 +118,7 @@ struct MainView: View {
                     Palette.paper.ignoresSafeArea().onAppear { model.editing = nil }
                 }
             }
+            .dialogLayer()
             .presented(model)
         }
     }

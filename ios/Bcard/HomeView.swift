@@ -16,7 +16,7 @@ struct HomeView: View {
     private func create() {
         guard !creating else { return }
         if model.cards.count >= CardRules.maxCards {
-            model.say(LError("card_limit"))
+            model.say(LError("card_limit"), .error)
             return
         }
         creating = true

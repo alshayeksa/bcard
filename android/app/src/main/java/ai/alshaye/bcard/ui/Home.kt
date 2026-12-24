@@ -156,7 +156,7 @@ fun AuthScreen() {
             Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { signup = !signup; error = null }.padding(horizontal = 14.dp, vertical = 12.dp),
             style = MaterialTheme.typography.labelLarge, color = Palette.Emerald,
         )
-        Text(L("auth.terms"), Modifier.padding(top = 6.dp, bottom = 24.dp), style = MaterialTheme.typography.bodySmall, color = Palette.Muted, textAlign = TextAlign.Center)
+        Text(L("auth.terms") + " " + Config.HOST, Modifier.padding(top = 6.dp, bottom = 24.dp), style = MaterialTheme.typography.bodySmall, color = Palette.Muted, textAlign = TextAlign.Center)
     }
 }
 
@@ -207,7 +207,7 @@ private fun CardsTab() {
     fun create() {
         if (creating) return
         if (model.cards.size >= CardRules.MAX_CARDS) {
-            model.notice = L.error("card_limit")
+            model.fail(L.error("card_limit"))
             return
         }
         creating = true
@@ -294,7 +294,7 @@ private fun CardTile(card: Card, onQr: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PrimaryButton(L("home.share"), { if (!Actions.shareText(context, Config.cardUrl(card.slug))) model.notice = L("card.noApp") }, Modifier.weight(1f), Icons.Rounded.IosShare, brush = themeBrush(data.theme))
+                PrimaryButton(L("home.share"), { if (!Actions.shareText(context, Config.cardUrl(card.slug))) model.fail(L("card.noApp")) }, Modifier.weight(1f), Icons.Rounded.IosShare, brush = themeBrush(data.theme))
                 GhostButton(L("home.edit"), { model.stack.add(Screen.Edit(card.id)) }, Modifier.weight(1f), Icons.Rounded.Edit)
                 Box(
                     Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Palette.Surface).border(1.dp, Palette.Line, RoundedCornerShape(16.dp))

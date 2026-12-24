@@ -86,7 +86,7 @@ jobs:
           xcrun simctl install "$SIM" "$app"
           mkdir -p shots
           for lang in ar en; do
-            for screen in auth home view edit settings; do
+            for screen in auth home view edit settings dialog notice message update; do
               xcrun simctl terminate "$SIM" ai.alshaye.bcard 2>/dev/null || true
               SIMCTL_CHILD_BCARD_DEMO="$screen" SIMCTL_CHILD_BCARD_LANG="$lang" xcrun simctl launch "$SIM" ai.alshaye.bcard
               sleep 6

@@ -67,7 +67,7 @@ const S = {
     'e.bad_credentials': 'البريد أو كلمة المرور غير صحيحة', 'e.rate_limited': 'محاولات كثيرة، انتظر قليلاً ثم حاول', 'e.wrong_password': 'كلمة المرور الحالية غير صحيحة', 'e.unauthorized': 'انتهت الجلسة، سجّل الدخول من جديد',
     'e.slug_taken': 'رابط البطاقة مستخدم، اختر غيره', 'e.slug_invalid': 'صيغة رابط البطاقة غير صحيحة', 'e.card_limit': 'وصلت إلى الحد الأقصى لعدد البطاقات (10).', 'e.invalid_card': 'راجع الحقول المظللة',
     'e.name_required': 'الاسم مطلوب بإحدى اللغتين', 'e.phone_invalid': 'رقم هاتف غير صحيح', 'e.url_invalid': 'رابط غير صحيح', 'e.social_invalid': 'اسم مستخدم أو رابط غير صحيح', 'e.too_many': 'عدد العناصر أكبر من المسموح',
-    'e.image_invalid': 'ملف الصورة غير مدعوم. استخدم JPG أو PNG', 'e.image_too_large': 'الصورة كبيرة جداً', 'e.network': 'تعذّر الاتصال بالخادم، تحقق من الإنترنت', 'e.server_error': 'حدث خطأ غير متوقع، حاول مرة أخرى', 'e.not_found': 'العنصر غير موجود',
+    'e.url_invalid': 'الرابط غير صالح. يجب أن يبدأ بـ https://', 'e.build_invalid': 'رقم البناء غير صالح', 'e.message_invalid': 'اكتب عنوانًا ونصًا للرسالة، وتأكد أن وقت النهاية بعد البداية', 'e.message_limit': 'وصلت الحد الأقصى للرسائل. احذف رسائل قديمة', 'e.bad_request': 'طلب غير صالح', 'e.image_invalid': 'ملف الصورة غير مدعوم. استخدم JPG أو PNG', 'e.image_too_large': 'الصورة كبيرة جداً', 'e.network': 'تعذّر الاتصال بالخادم، تحقق من الإنترنت', 'e.server_error': 'حدث خطأ غير متوقع، حاول مرة أخرى', 'e.not_found': 'العنصر غير موجود',
   },
   en: {
     'nav.login': 'Log in', 'nav.start': 'Start free', 'nav.lang': 'العربية', 'nav.dashboard': 'Dashboard',
@@ -136,7 +136,7 @@ const S = {
     'e.bad_credentials': 'Wrong email or password', 'e.rate_limited': 'Too many attempts. Wait a little and try again', 'e.wrong_password': 'The current password is wrong', 'e.unauthorized': 'Your session ended. Log in again',
     'e.slug_taken': 'That card link is taken, pick another', 'e.slug_invalid': 'That card link format is not valid', 'e.card_limit': 'You reached the maximum number of cards (10).', 'e.invalid_card': 'Check the highlighted fields',
     'e.name_required': 'A name is required in at least one language', 'e.phone_invalid': 'Phone number is not valid', 'e.url_invalid': 'Link is not valid', 'e.social_invalid': 'Username or link is not valid', 'e.too_many': 'Too many items',
-    'e.image_invalid': 'Unsupported image file. Use JPG or PNG', 'e.image_too_large': 'The image is too large', 'e.network': 'Could not reach the server. Check your connection', 'e.server_error': 'Something went wrong. Please try again', 'e.not_found': 'Item not found',
+    'e.url_invalid': 'Invalid link. It must start with https://', 'e.build_invalid': 'Invalid build number', 'e.message_invalid': 'Enter a title and text, and make sure the end time is after the start', 'e.message_limit': 'Message limit reached. Delete old messages', 'e.bad_request': 'Invalid request', 'e.image_invalid': 'Unsupported image file. Use JPG or PNG', 'e.image_too_large': 'The image is too large', 'e.network': 'Could not reach the server. Check your connection', 'e.server_error': 'Something went wrong. Please try again', 'e.not_found': 'Item not found',
   },
 };
 

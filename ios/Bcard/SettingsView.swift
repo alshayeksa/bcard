@@ -10,12 +10,9 @@ private enum SettingsSheet: String, Identifiable {
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var sheet: SettingsSheet?
-    @State private var confirmLogout = false
     @State private var names: MyNames?
 
-    private var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-    }
+    private var version: String { "\(Config.version) (\(Config.build))" }
 
     var body: some View {
         ScrollView {
@@ -29,11 +26,15 @@ struct SettingsView: View {
                 SectionCard(title: L("set.security")) {
                     SettingRow(icon: "lock", title: L("set.changePw"), chevron: true) { sheet = .password }
                     Divider().overlay(Palette.line)
-                    SettingRow(icon: "rectangle.portrait.and.arrow.right", title: L("set.logout")) { confirmLogout = true }
+                    SettingRow(icon: "rectangle.portrait.and.arrow.right", title: L("set.logout")) {
+                        model.ask(AppDialog(icon: "rectangle.portrait.and.arrow.right", title: L("set.logoutAsk"), body: L("set.logoutBody"), confirm: L("set.logout"), cancel: L("c.cancel")) {
+                            Task { await model.logout() }
+                        })
+                    }
                 }
                 SectionCard(title: L("set.about")) {
                     SettingRow(icon: "globe", title: L("set.website"), value: Config.host, ltr: true, trailing: "arrow.up.right") {
-                        Actions.open(Config.base) { model.say(L("card.noApp")) }
+                        Actions.open(Config.base) { model.say(L("card.noApp"), .error) }
                     }
                     Divider().overlay(Palette.line)
                     SettingRow(icon: "star", title: L("set.version"), value: version, ltr: true)
@@ -60,12 +61,6 @@ struct SettingsView: View {
                 }
             }
             .presented(model)
-        }
-        .confirmationDialog(L("set.logoutAsk"), isPresented: $confirmLogout, titleVisibility: .visible) {
-            Button(L("set.logout"), role: .destructive) {
-                Task { await model.logout() }
-            }
-            Button(L("c.cancel"), role: .cancel) {}
         }
     }
 

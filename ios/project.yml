@@ -43,6 +43,8 @@ targets:
           - UIInterfaceOrientationPortrait
         # نموذج «جهة اتصال جديدة» عند حفظ البطاقة في جهات الاتصال
         NSContactsUsageDescription: "لحفظ البطاقة في جهات اتصالك. To save the card to your contacts."
+        # «حفظ الصورة» عند مشاركة البطاقة كصورة
+        NSPhotoLibraryAddUsageDescription: "لحفظ صورة بطاقتك في الصور. To save your card image to Photos."
         # فتح واتساب من البطاقة
         LSApplicationQueriesSchemes:
           - whatsapp

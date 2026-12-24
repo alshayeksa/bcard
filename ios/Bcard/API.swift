@@ -30,12 +30,14 @@ struct APIError: Error, Equatable {
 /// فالتطبيق يرسل الاثنين بنفسه ولا يعتمد على مخزن الكعكات في النظام.
 final class API {
     private let store: SessionStore
-    private let base: String
+    private let fixedBase: String?
     private let session: URLSession
+    /// عنوان الخادم: ثابت في الاختبارات، وإلا فهو عنوان الموقع الحالي.
+    private var base: String { fixedBase ?? Config.base }
 
-    init(store: SessionStore, base: String = Config.base, session: URLSession? = nil) {
+    init(store: SessionStore, base: String? = nil, session: URLSession? = nil) {
         self.store = store
-        self.base = base
+        self.fixedBase = base
         if let session = session {
             self.session = session
         } else {
@@ -68,7 +70,7 @@ final class API {
         (json["cards"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }.map { Card(json: $0) }
     }
 
-    private func request(_ method: String, _ path: String, _ body: [String: Any]?) -> URLRequest? {
+    private func request(_ method: String, _ path: String, _ body: [String: Any]?, base: String) -> URLRequest? {
         guard let url = URL(string: base + "/api" + path) else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -86,8 +88,8 @@ final class API {
     }
 
     @discardableResult
-    private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
-        guard let req = request(method, path, body) else { throw APIError("server_error") }
+    private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil, base other: String? = nil) async throws -> [String: Any] {
+        guard let req = request(method, path, body, base: other ?? base) else { throw APIError("server_error") }
         let data: Data
         let response: URLResponse
         do {
@@ -190,6 +192,16 @@ final class API {
     }
 
     func myNames() async throws -> MyNames { MyNames(json: try await call("GET", "/my-names")) }
+
+    /// إعدادات التطبيق من الخادم. base: لتجربة عنوان آخر قبل اعتماده.
+    func appConfig(lang: String, base other: String? = nil) async throws -> AppConfig {
+        AppConfig(json: try await call("GET", "/app/config?p=ios&b=\(Config.build)&v=\(Config.version)&l=\(lang)&d=\(Config.deviceId)", nil, base: other))
+    }
+
+    /// type: seen | click
+    func messageEvent(id: String, type: String) async {
+        _ = try? await call("POST", "/app/event", ["id": id, "type": type])
+    }
 
     func image(_ path: String) async throws -> Data { try await bytes(base + path) }
 

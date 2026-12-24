@@ -150,12 +150,12 @@ fun EditorScreen(cardId: String) {
         if (local.isNotEmpty()) {
             data = clean
             errors = local.associate { it.field to it.code }
-            model.notice = L.error(local.first().code)
+            model.fail(L.error(local.first().code))
             return
         }
         if (!CardRules.slugValid(slug)) {
             slugError = "slug_invalid"
-            model.notice = L.error("slug_invalid")
+            model.fail(L.error("slug_invalid"))
             return
         }
         saving = true
@@ -172,11 +172,11 @@ fun EditorScreen(cardId: String) {
                     e.code == "invalid_card" -> {
                         data = clean
                         errors = e.fields.associate { it.field to it.code }
-                        model.notice = L.error(e.fields.firstOrNull()?.code ?: e.code)
+                        model.fail(L.error(e.fields.firstOrNull()?.code ?: e.code))
                     }
                     e.code.startsWith("slug_") -> {
                         slugError = e.code
-                        model.notice = L.error(e.code)
+                        model.fail(L.error(e.code))
                     }
                     else -> model.report(e)
                 }
@@ -197,7 +197,7 @@ fun EditorScreen(cardId: String) {
             } catch (e: ApiException) {
                 model.report(e)
             } catch (e: Exception) {
-                model.notice = L.error("image_invalid")
+                model.fail(L.error("image_invalid"))
             } finally {
                 uploading = null
             }

@@ -6,6 +6,8 @@ import ai.alshaye.bcard.ui.CardViewScreen
 import ai.alshaye.bcard.ui.AuthScreen
 import ai.alshaye.bcard.ui.EditorScreen
 import ai.alshaye.bcard.ui.HomeScreen
+import ai.alshaye.bcard.ui.MessageDialog
+import ai.alshaye.bcard.ui.UpdateRequiredScreen
 import ai.alshaye.bcard.ui.Palette
 import ai.alshaye.bcard.ui.PrimaryButton
 import android.os.Bundle
@@ -25,7 +27,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.PriorityHigh
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +63,11 @@ class MainActivity : ComponentActivity() {
         setContent { Root(model) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        shared?.activated()
+    }
+
     private companion object {
         var shared: AppModel? = null
     }
@@ -71,11 +83,21 @@ private fun Root(model: AppModel) {
     ) {
         BcardTheme {
             Box(Modifier.fillMaxSize().background(Palette.Paper)) {
-                when (model.phase) {
-                    Phase.Loading -> Splash()
-                    Phase.Offline -> Offline { model.start() }
-                    Phase.SignedOut -> AuthScreen()
-                    Phase.SignedIn -> SignedIn(model)
+                val update = model.update
+                if (update != null) {
+                    UpdateRequiredScreen(update)
+                } else {
+                    // تغيّر عنوان الموقع يعيد بناء الشاشات لتأخذ الروابط الجديدة
+                    androidx.compose.runtime.key(model.baseVersion) {
+                        when (model.phase) {
+                            Phase.Loading -> Splash()
+                            Phase.Offline -> Offline { model.start() }
+                            Phase.SignedOut -> AuthScreen()
+                            Phase.SignedIn -> SignedIn(model)
+                        }
+                    }
+                    val message = model.message
+                    if (message != null && model.phase != Phase.Loading) MessageDialog(message)
                 }
                 Notice(model)
             }
@@ -126,10 +148,21 @@ private fun Notice(model: AppModel) {
         if (model.notice == text) model.notice = null
     }
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 84.dp), contentAlignment = Alignment.BottomCenter) {
-        Text(
-            text,
-            Modifier.clip(RoundedCornerShape(14.dp)).background(Palette.Ink).padding(horizontal = 18.dp, vertical = 12.dp),
-            color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
-        )
+        val bad = model.noticeBad
+        androidx.compose.foundation.layout.Row(
+            Modifier
+                .shadow(14.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .background(Palette.Surface)
+                .border(1.dp, if (bad) Palette.Danger.copy(alpha = 0.25f) else Palette.Line, RoundedCornerShape(18.dp))
+                .padding(start = 12.dp, end = 18.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (bad) Icons.Rounded.PriorityHigh else Icons.Rounded.Check, null,
+                Modifier.size(26.dp).clip(CircleShape).background(if (bad) Palette.Danger else Palette.Emerald2).padding(5.dp), tint = Color.White,
+            )
+            Text(text, Modifier.padding(start = 11.dp), color = Palette.Ink, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }

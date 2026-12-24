@@ -201,6 +201,74 @@ function sniffImage(bytes) {
   return '';
 }
 
+/* ------------------------------ mobile apps ------------------------------ */
+
+// Days are counted in Riyadh time (UTC+3).
+const dayOf = (ts) => new Date((ts + 3 * 3600) * 1000).toISOString().slice(0, 10);
+
+async function appSettings(env) {
+  const row = await env.DB.prepare("SELECT v FROM settings WHERE k = 'app'").first();
+  let s = {};
+  try { s = row ? JSON.parse(row.v) || {} : {}; } catch { s = {}; }
+  const plat = (p) => ({ on: !!(p && p.on), build: p && Number.isInteger(p.build) ? p.build : 0, url: p && typeof p.url === 'string' ? p.url : '' });
+  return { ios: plat(s.ios), android: plat(s.android), siteUrl: typeof s.siteUrl === 'string' ? s.siteUrl : '' };
+}
+
+const bump = (env, metric, k = '', day = dayOf(now())) =>
+  env.DB.prepare('INSERT INTO stats (day, metric, k, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, metric, k) DO UPDATE SET n = n + 1').bind(day, metric, k);
+
+// '' stays ''. Anything else must be an https address; originOnly keeps just scheme and host.
+function httpsUrl(v, originOnly = false) {
+  const str = typeof v === 'string' ? v.trim() : '';
+  if (!str) return '';
+  let u;
+  try { u = new URL(str); } catch { throw new HttpError(400, 'url_invalid'); }
+  if (u.protocol !== 'https:' || str.length > 300 || u.username || u.password) throw new HttpError(400, 'url_invalid');
+  if (originOnly && (u.pathname !== '/' || u.search || u.hash)) throw new HttpError(400, 'url_invalid');
+  return originOnly ? u.origin : u.href;
+}
+
+const messageOut = (m) => ({ id: m.id, title: { ar: m.title_ar, en: m.title_en }, body: { ar: m.body_ar, en: m.body_en }, link: m.link });
+
+// One row per installed app; the first contact of a day counts the device as active.
+async function touchDevice(request, env, d) {
+  if (!(await allow(env, 'ac:' + clientIp(request), 300, 3600))) return;
+  const t = now();
+  const today = dayOf(t);
+  const cc = (request.cf && request.cf.country) || '';
+  const country = /^[A-Z]{2}$/.test(cc) ? cc : 'ZZ';
+  const row = await env.DB.prepare('SELECT last_seen FROM devices WHERE id = ?').bind(d.id).first();
+  const stmts = [env.DB.prepare('INSERT INTO devices (id, platform, version, build, lang, country, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET platform = excluded.platform, version = excluded.version, build = excluded.build, lang = excluded.lang, country = excluded.country, last_seen = excluded.last_seen')
+    .bind(d.id, d.platform, d.version, d.build, d.lang, country, t, t)];
+  if (!row) stmts.push(bump(env, 'new', d.platform, today));
+  if (!row || dayOf(row.last_seen) !== today) stmts.push(bump(env, 'active', d.platform, today), bump(env, 'country', country, today));
+  await env.DB.batch(stmts);
+}
+
+async function adminStats(env, range) {
+  const days = [7, 30, 90].includes(range) ? range : 30;
+  const t = now();
+  const list = [];
+  for (let i = days - 1; i >= 0; i--) list.push(dayOf(t - i * 86400));
+  const fromTs = Date.parse(list[0] + 'T00:00:00Z') / 1000 - 3 * 3600;
+  const perDay = (table) => env.DB.prepare(`SELECT strftime('%Y-%m-%d', created_at + 10800, 'unixepoch') AS d, COUNT(*) AS n FROM ${table} WHERE created_at >= ? GROUP BY d`).bind(fromTs).all();
+  const [totals, users, cards, contacts, counters, platforms, versions, countries, langs, top] = await Promise.all([
+    env.DB.prepare("SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM cards) AS cards, (SELECT COALESCE(SUM(views), 0) FROM cards) AS views, (SELECT COALESCE(SUM(saves), 0) FROM cards) AS saves, (SELECT COUNT(*) FROM contacts) AS contacts, (SELECT COUNT(*) FROM devices) AS devices, (SELECT COUNT(*) FROM devices WHERE last_seen >= ?) AS active7, (SELECT COUNT(*) FROM name_requests WHERE status = 'new') AS requests").bind(t - 7 * 86400).first(),
+    perDay('users'), perDay('cards'), perDay('contacts'),
+    env.DB.prepare("SELECT day, metric, k, n FROM stats WHERE day >= ? AND metric IN ('active', 'new', 'views', 'saves')").bind(list[0]).all(),
+    env.DB.prepare('SELECT platform AS k, COUNT(*) AS n, SUM(CASE WHEN last_seen >= ? THEN 1 ELSE 0 END) AS active FROM devices GROUP BY platform').bind(t - 7 * 86400).all(),
+    env.DB.prepare('SELECT platform, version, build, COUNT(*) AS n FROM devices GROUP BY platform, version, build ORDER BY n DESC LIMIT 20').all(),
+    env.DB.prepare('SELECT country AS k, COUNT(*) AS n FROM devices GROUP BY country ORDER BY n DESC LIMIT 30').all(),
+    env.DB.prepare('SELECT lang AS k, COUNT(*) AS n FROM devices GROUP BY lang ORDER BY n DESC').all(),
+    env.DB.prepare('SELECT slug, views, saves FROM cards ORDER BY views DESC, saves DESC LIMIT 10').all(),
+  ]);
+  const byDay = Object.fromEntries(list.map((d) => [d, { day: d, users: 0, cards: 0, contacts: 0, active: 0, newDevices: 0, views: 0, saves: 0 }]));
+  for (const [key, rs] of [['users', users], ['cards', cards], ['contacts', contacts]]) for (const r of rs.results) if (byDay[r.d]) byDay[r.d][key] = r.n;
+  const field = { active: 'active', new: 'newDevices', views: 'views', saves: 'saves' };
+  for (const r of counters.results) if (byDay[r.day]) byDay[r.day][field[r.metric]] += r.n;
+  return { range: days, totals, days: list.map((d) => byDay[d]), platforms: platforms.results, versions: versions.results, countries: countries.results, langs: langs.results, topCards: top.results };
+}
+
 /* ---------------------------------- API ---------------------------------- */
 
 async function handleApi(request, env, ctx, url) {
@@ -229,6 +297,36 @@ async function handleApi(request, env, ctx, url) {
     await env.DB.prepare('INSERT INTO contacts (id, card_id, user_id, name, phone, email, company, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(crypto.randomUUID(), card.id, card.user_id, c.name, c.phone, c.email, c.company, c.note, now()).run();
     return json({ ok: true }, 201);
+  }
+
+  /* Public: what the mobile apps read at launch (forced update, site address, messages). */
+  if (route === 'GET /app/config') {
+    const q = url.searchParams;
+    const platform = q.get('p') === 'ios' || q.get('p') === 'android' ? q.get('p') : '';
+    const s = await appSettings(env);
+    const t = now();
+    const msgs = platform
+      ? (await env.DB.prepare("SELECT * FROM messages WHERE active = 1 AND starts_at <= ? AND (ends_at = 0 OR ends_at > ?) AND platform IN ('all', ?) ORDER BY created_at DESC LIMIT 5").bind(t, t, platform).all()).results
+      : [];
+    const id = q.get('d') || '';
+    if (platform && /^[A-Za-z0-9-]{16,40}$/.test(id)) {
+      const version = (q.get('v') || '').slice(0, 20);
+      const build = Math.max(0, Math.min(parseInt(q.get('b') || '0', 10) || 0, 100000000));
+      ctx.waitUntil(touchDevice(request, env, { id, platform, build, version: /^[\w.+-]*$/.test(version) ? version : '', lang: q.get('l') === 'en' ? 'en' : 'ar' }).catch((e) => console.error('device', e && e.message)));
+    }
+    const p = platform ? s[platform] : null;
+    return json({ minBuild: p && p.on ? p.build : 0, storeUrl: p ? p.url : '', siteUrl: s.siteUrl || url.origin, messages: msgs.map(messageOut) });
+  }
+
+  /* Public: an app reports that a message was shown or its link opened. */
+  if (route === 'POST /app/event') {
+    const b = await readJson(request, 1024);
+    const type = b.type === 'seen' || b.type === 'click' ? b.type : '';
+    if (!type || typeof b.id !== 'string' || !/^[a-f0-9-]{36}$/.test(b.id)) throw new HttpError(400, 'bad_request');
+    if ((await allow(env, 'ae:' + clientIp(request), 120, 3600)) && (await env.DB.prepare('SELECT 1 AS x FROM messages WHERE id = ?').bind(b.id).first())) {
+      await bump(env, 'msg_' + type, b.id).run();
+    }
+    return json({ ok: true });
   }
 
   if (route === 'POST /auth/signup') {
@@ -444,6 +542,20 @@ async function handleApi(request, env, ctx, url) {
       return json({ requests: reqs.results, grants: grants.results, categories: PREMIUM_CATS.map((c) => ({ category: c, price: priceMap[c] ?? null, listed: countMap[c] ?? null })), totals: sold });
     }
 
+    if (route === 'GET /admin/app') {
+      const [s, msgs, devices] = await Promise.all([
+        appSettings(env),
+        env.DB.prepare("SELECT m.*, (SELECT COALESCE(SUM(n), 0) FROM stats WHERE metric = 'msg_seen' AND k = m.id) AS seen, (SELECT COALESCE(SUM(n), 0) FROM stats WHERE metric = 'msg_click' AND k = m.id) AS clicks FROM messages m ORDER BY m.created_at DESC LIMIT 100").all(),
+        env.DB.prepare('SELECT platform, COUNT(*) AS n, MAX(build) AS maxBuild, MIN(build) AS minBuild FROM devices GROUP BY platform').all(),
+      ]);
+      return json({
+        settings: s, origin: url.origin, now: now(), devices: devices.results,
+        messages: msgs.results.map((m) => ({ ...messageOut(m), platform: m.platform, startsAt: m.starts_at, endsAt: m.ends_at, active: !!m.active, createdAt: m.created_at, seen: m.seen, clicks: m.clicks })),
+      });
+    }
+
+    if (route === 'GET /admin/stats') return json(await adminStats(env, Number(url.searchParams.get('range'))));
+
     if (route === 'GET /admin/name') {
       const slug = (url.searchParams.get('slug') || '').trim().toLowerCase();
       if (!SLUG_RE.test(slug)) throw new HttpError(400, 'slug_invalid');
@@ -471,6 +583,56 @@ async function handleApi(request, env, ctx, url) {
         if (price === null) await env.DB.prepare('DELETE FROM premium_prices WHERE category = ?').bind(b.category).run();
         else await env.DB.prepare('INSERT INTO premium_prices (category, price) VALUES (?, ?) ON CONFLICT(category) DO UPDATE SET price = excluded.price').bind(b.category, price).run();
         return json({ ok: true });
+      }
+
+      if (route === 'POST /admin/app') {
+        const plat = (v) => {
+          const build = v && v.build !== '' && v.build != null ? Number(v.build) : 0;
+          if (!Number.isInteger(build) || build < 0 || build > 100000000) throw new HttpError(400, 'build_invalid');
+          const on = !!(v && v.on);
+          if (on && build < 1) throw new HttpError(400, 'build_invalid');
+          return { on, build, url: httpsUrl(v && v.url) };
+        };
+        const next = { ios: plat(b.ios), android: plat(b.android), siteUrl: httpsUrl(b.siteUrl, true) };
+        await env.DB.prepare("INSERT INTO settings (k, v) VALUES ('app', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(next)).run();
+        return json({ ok: true, settings: next });
+      }
+
+      if (route === 'POST /admin/message') {
+        const id = typeof b.id === 'string' && /^[a-f0-9-]{36}$/.test(b.id) ? b.id : '';
+        if (b.remove) {
+          if (!id) throw new HttpError(400, 'bad_request');
+          await env.DB.batch([
+            env.DB.prepare('DELETE FROM messages WHERE id = ?').bind(id),
+            env.DB.prepare("DELETE FROM stats WHERE metric IN ('msg_seen', 'msg_click') AND k = ?").bind(id),
+          ]);
+          return json({ ok: true });
+        }
+        const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, ' ').trim().slice(0, max) : '');
+        const time = (v) => {
+          const n = v === '' || v == null ? 0 : Number(v);
+          if (!Number.isInteger(n) || n < 0 || n > 4102444800) throw new HttpError(400, 'message_invalid');
+          return n;
+        };
+        const m = {
+          titleAr: text(b.titleAr, 80), titleEn: text(b.titleEn, 80), bodyAr: text(b.bodyAr, 600), bodyEn: text(b.bodyEn, 600),
+          link: httpsUrl(b.link), platform: ['all', 'ios', 'android'].includes(b.platform) ? b.platform : 'all',
+          startsAt: time(b.startsAt), endsAt: time(b.endsAt), active: b.active === false ? 0 : 1,
+        };
+        if (!(m.titleAr || m.titleEn) || !(m.bodyAr || m.bodyEn)) throw new HttpError(400, 'message_invalid');
+        if (m.endsAt && m.endsAt <= m.startsAt) throw new HttpError(400, 'message_invalid');
+        if (id) {
+          const r = await env.DB.prepare('UPDATE messages SET title_ar = ?, title_en = ?, body_ar = ?, body_en = ?, link = ?, platform = ?, starts_at = ?, ends_at = ?, active = ? WHERE id = ?')
+            .bind(m.titleAr, m.titleEn, m.bodyAr, m.bodyEn, m.link, m.platform, m.startsAt, m.endsAt, m.active, id).run();
+          if (!r.meta.changes) throw new HttpError(404, 'not_found');
+          return json({ ok: true, id });
+        }
+        const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages').first();
+        if (total.n >= 100) throw new HttpError(409, 'message_limit');
+        const newId = crypto.randomUUID();
+        await env.DB.prepare('INSERT INTO messages (id, title_ar, title_en, body_ar, body_en, link, platform, starts_at, ends_at, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(newId, m.titleAr, m.titleEn, m.bodyAr, m.bodyEn, m.link, m.platform, m.startsAt, m.endsAt, m.active, now()).run();
+        return json({ ok: true, id: newId }, 201);
       }
 
       const slug = typeof b.slug === 'string' ? b.slug.trim().toLowerCase() : '';
@@ -680,7 +842,7 @@ async function handlePublic(request, env, ctx, url) {
     if (request.method === 'GET' && !/bot|crawl|spider|preview|facebookexternalhit|whatsapp|slurp|curl|wget/i.test(ua)) {
       ctx.waitUntil((async () => {
         const viewer = await getUser(request, env);
-        if (!viewer || viewer.id !== row.user_id) await env.DB.prepare('UPDATE cards SET views = views + 1 WHERE id = ?').bind(row.id).run();
+        if (!viewer || viewer.id !== row.user_id) await env.DB.batch([env.DB.prepare('UPDATE cards SET views = views + 1 WHERE id = ?').bind(row.id), bump(env, 'views')]);
       })());
     }
     return cardPage(request, url, row, data, lang);
@@ -693,7 +855,7 @@ async function handlePublic(request, env, ctx, url) {
       if (img && img.mime === 'image/jpeg') photo = new Uint8Array(img.data);
     }
     const vcf = buildVCard(data, lang, `${url.origin}/${slug}`, photo);
-    if (request.method === 'GET') ctx.waitUntil(env.DB.prepare('UPDATE cards SET saves = saves + 1 WHERE id = ?').bind(row.id).run());
+    if (request.method === 'GET') ctx.waitUntil(env.DB.batch([env.DB.prepare('UPDATE cards SET saves = saves + 1 WHERE id = ?').bind(row.id), bump(env, 'saves')]));
     return new Response(vcf, { headers: secure({ 'content-type': 'text/vcard; charset=utf-8', 'content-disposition': `attachment; filename="${slug}.vcf"`, 'cache-control': 'no-store' }) });
   }
 

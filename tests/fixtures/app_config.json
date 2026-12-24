@@ -1,0 +1,13 @@
+{
+  "minBuild": 20,
+  "storeUrl": "https://apps.apple.com/app/id1",
+  "siteUrl": "https://bcard.alshaye.ai",
+  "messages": [
+    {
+      "id": "5a1f0c3e-7b1d-4c58-9a0e-2f6d3b8c9e10",
+      "title": { "ar": "عرض خاص", "en": "" },
+      "body": { "ar": "خصم على الأسماء المميزة", "en": "Discount on premium names" },
+      "link": "https://bcard.alshaye.ai/"
+    }
+  ]
+}

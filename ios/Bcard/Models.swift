@@ -1,9 +1,37 @@
 import Foundation
 
 enum Config {
-    static let host = "bcard.alshaye.ai"
-    static let base = "https://bcard.alshaye.ai"
-    static let userAgent = "bcard-ios/1.0"
+    /// العنوان المبني في التطبيق: يبقى مرجعًا دائمًا إن تعذّر الوصول إلى العنوان المحفوظ.
+    static let defaultBase = "https://bcard.alshaye.ai"
+    /// عنوان الموقع الحالي. يتغيّر من لوحة التحكم (إعدادات التطبيق) ويُحفظ على الجهاز.
+    private(set) static var base: String = cleanBase(UserDefaults.standard.string(forKey: "siteUrl")) ?? defaultBase
+    static var host: String { URL(string: base)?.host ?? "bcard.alshaye.ai" }
+
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+    static let build = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
+    static let userAgent = "bcard-ios/" + version
+
+    /// عنوان https بلا مسار، أو nil إن لم يكن صالحًا.
+    static func cleanBase(_ value: String?) -> String? {
+        guard let value = value, let u = URL(string: value), u.scheme == "https", let h = u.host, !h.isEmpty,
+              u.path.isEmpty || u.path == "/", u.query == nil, u.user == nil else { return nil }
+        return "https://" + h + (u.port.map { ":\($0)" } ?? "")
+    }
+
+    static func setBase(_ value: String) {
+        guard let clean = cleanBase(value), clean != base else { return }
+        base = clean
+        UserDefaults.standard.set(clean == defaultBase ? nil : clean, forKey: "siteUrl")
+    }
+
+    /// معرّف عشوائي لهذا التثبيت، لعدّ الأجهزة في الإحصائيات فقط.
+    static let deviceId: String = {
+        let d = UserDefaults.standard
+        if let id = d.string(forKey: "deviceId") { return id }
+        let id = UUID().uuidString.lowercased()
+        d.set(id, forKey: "deviceId")
+        return id
+    }()
 
     static func cardUrl(_ slug: String) -> String { base + "/" + slug }
     static func cardLabel(_ slug: String) -> String { host + "/" + slug }
@@ -449,4 +477,39 @@ enum CardRules {
         lines.append("\(card): \(url)")
         return lines.joined(separator: "\n")
     }
+}
+
+/// رسالة من لوحة التحكم (توعية أو تسويق) تظهر داخل التطبيق.
+struct AppMessage: Identifiable, Equatable {
+    var id = ""
+    var title = Bi()
+    var body = Bi()
+    var link = ""
+
+    init(json: [String: Any]) {
+        id = json["id"] as? String ?? ""
+        let t = json["title"] as? [String: Any] ?? [:]
+        let b = json["body"] as? [String: Any] ?? [:]
+        title = Bi(ar: t["ar"] as? String ?? "", en: t["en"] as? String ?? "")
+        body = Bi(ar: b["ar"] as? String ?? "", en: b["en"] as? String ?? "")
+        link = json["link"] as? String ?? ""
+    }
+}
+
+/// ما يقرؤه التطبيق عند فتحه: أقل رقم بناء مسموح، رابط المتجر، عنوان الموقع، والرسائل.
+struct AppConfig: Equatable {
+    var minBuild = 0
+    var storeUrl = ""
+    var siteUrl = ""
+    var messages: [AppMessage] = []
+
+    init(json: [String: Any]) {
+        minBuild = (json["minBuild"] as? NSNumber)?.intValue ?? 0
+        storeUrl = json["storeUrl"] as? String ?? ""
+        siteUrl = json["siteUrl"] as? String ?? ""
+        messages = (json["messages"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }.map { AppMessage(json: $0) }.filter { !$0.id.isEmpty }
+    }
+
+    /// هل هذه النسخة أقدم من المسموح؟
+    func needsUpdate(build: Int) -> Bool { minBuild > 0 && build < minBuild }
 }
