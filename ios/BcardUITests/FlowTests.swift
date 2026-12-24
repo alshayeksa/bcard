@@ -189,7 +189,6 @@ final class FlowTests: XCTestCase {
         sleep(6)
         shot("06-contact")
         // تنبيه إذن جهات الاتصال يظهر من النظام نفسه، خارج التطبيق
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for label in ["Continue", "Allow Full Access", "Allow", "OK", "Don\u{2019}t Allow"] {
             let button = springboard.buttons[label].firstMatch
             if button.exists {
