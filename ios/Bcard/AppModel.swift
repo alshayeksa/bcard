@@ -120,7 +120,8 @@ final class AppModel: ObservableObject {
         var mode: String?
         #if DEBUG
         mode = env["BCARD_DEMO"]
-        let noRemote = env["BCARD_NO_REMOTE"] != nil
+        // اختبارات الوحدة تشغّل التطبيق مضيفًا لها: لا تُسجَّل جهازًا في الإحصائيات
+        let noRemote = env["BCARD_NO_REMOTE"] != nil || env["XCTestConfigurationFilePath"] != nil
         #else
         let noRemote = false
         #endif
