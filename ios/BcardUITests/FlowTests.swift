@@ -115,9 +115,23 @@ final class FlowTests: XCTestCase {
         // المحاكي الجديد يعرض تعريفًا بلوحة المفاتيح قد يبتلع الكتابة أو يحجب النقر: نتأكد أن النص وصل الحقل
         let job = app.textFields["Job title"]
         let tip = app.buttons["Continue"].firstMatch
-        for attempt in 0..<3 {
+        // النظام يعرض بعد إنشاء الحساب «Save Password?» فوق المحرّر فيحجب الكتابة: نرفضه أينما ظهر
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func dismissPasswordPrompt() {
+            for host in [app, springboard] {
+                let notNow = host.buttons["Not Now"].firstMatch
+                if notNow.waitForExistence(timeout: 2) {
+                    print("prompt: closing the system Save Password prompt")
+                    notNow.tap()
+                    sleep(1)
+                }
+            }
+        }
+        dismissPasswordPrompt()
+        for attempt in 0..<4 {
             type(job, "Quality Engineer", "job title field")
             if tip.exists { tip.tap(); sleep(1) }
+            dismissPasswordPrompt()
             if ((job.value as? String) ?? "").contains("Quality Engineer") { break }
             print("typing: job title not in the field after attempt \(attempt + 1): \(String(describing: job.value))")
             shot("typing-retry-\(attempt + 1)")
