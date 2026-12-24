@@ -65,12 +65,34 @@ final class FlowTests: XCTestCase {
     /// ينقر الحقل حتى يأخذ لوحة المفاتيح ثم يكتب فيه (المحاكي يتأخر أحيانًا في التركيز).
     private func type(_ field: XCUIElement, _ text: String, _ what: String) {
         need(field, what)
-        for _ in 0..<5 {
+        for round in 0..<8 {
             field.tap()
             usleep(700_000)
             if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
+            // ما منع التركيز غالبًا نافذة النظام «Save Password?» التي تظهر بعد إنشاء الحساب
+            dismissPasswordPrompt(force: round >= 3)
         }
         field.typeText(text)
+    }
+
+    /// يرفض نافذة النظام «Save Password?» أينما ظهرت. force: ينقر موضع زر «Not Now» إن لم يُعثر عليه بالاسم.
+    private func dismissPasswordPrompt(force: Bool = false) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for host in [XCUIApplication(), springboard] {
+            let notNow = host.buttons["Not Now"].firstMatch
+            if notNow.waitForExistence(timeout: 1) {
+                print("prompt: closing the system Save Password prompt")
+                notNow.tap()
+                sleep(1)
+                return
+            }
+        }
+        if force {
+            print("prompt: no Not Now button found by name, tapping its place")
+            shot("prompt-forced")
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.31, dy: 0.626)).tap()
+            sleep(1)
+        }
     }
 
     /// يرجع من شاشة البطاقة بزر الرجوع في الشريط، ويسجّل إن احتاج إلى طريقة أخرى.
@@ -117,16 +139,6 @@ final class FlowTests: XCTestCase {
         let tip = app.buttons["Continue"].firstMatch
         // النظام يعرض بعد إنشاء الحساب «Save Password?» فوق المحرّر فيحجب الكتابة: نرفضه أينما ظهر
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        func dismissPasswordPrompt() {
-            for host in [app, springboard] {
-                let notNow = host.buttons["Not Now"].firstMatch
-                if notNow.waitForExistence(timeout: 2) {
-                    print("prompt: closing the system Save Password prompt")
-                    notNow.tap()
-                    sleep(1)
-                }
-            }
-        }
         dismissPasswordPrompt()
         for attempt in 0..<4 {
             type(job, "Quality Engineer", "job title field")
