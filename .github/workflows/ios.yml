@@ -12,6 +12,11 @@ on:
       - "tests/fixtures/**"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
+    inputs:
+      testflight:
+        description: "Upload to TestFlight (needs the signing secrets)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -126,7 +131,7 @@ jobs:
 
   # اختبار الواجهة على المحاكي ضد الخادم الحقيقي (حساب تجريبي يُنشأ ويُحذف). يدوي فقط: Actions ← iOS build ← Run workflow
   ui:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.testflight
     runs-on: xcode-27
     timeout-minutes: 40
     defaults:
@@ -181,3 +186,127 @@ jobs:
             ios/ui-shots
             ios/build-ui.log
           retention-days: 14
+
+  # يوقّع التطبيق ويرفعه إلى TestFlight. يدوي فقط: Actions ← iOS build ← Run workflow ← فعّل testflight
+  # الأسرار المطلوبة في المستودع: ASC_KEY_ID و ASC_ISSUER_ID و ASC_KEY_P8 (مفتاح App Store Connect API) و APPLE_TEAM_ID
+  # ويجب أن يكون للتطبيق سجل في App Store Connect بالمعرّف ai.alshaye.bcard (يُنشأ يدويًا مرة واحدة).
+  testflight:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: ai.alshaye.bcard
+    steps:
+      - name: Check signing secrets
+        working-directory: .
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::error::TestFlight needs the repository secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Write API key
+        run: |
+          # altool يبحث عن المفتاح في هذا المجلد
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          # اللصق من Windows قد يضيف فواصل أسطر CRLF أو مسافات؛ نعيد بناء ملف PEM سليم من المحتوى
+          body=$(printf "%s" "$ASC_KEY_P8" | sed -e "s/-----BEGIN PRIVATE KEY-----//" -e "s/-----END PRIVATE KEY-----//" | tr -d "[:space:]")
+          { echo "-----BEGIN PRIVATE KEY-----"; echo "$body" | fold -w 64; echo "-----END PRIVATE KEY-----"; } > "$key"
+          openssl pkey -in "$key" -noout && echo "key format: valid"
+          echo "ASC_KEY_FILE=$key" >> "$GITHUB_ENV"
+
+      # معرّف التطبيق يُسجَّل إن لم يكن مسجّلًا، وسجل التطبيق في App Store Connect يجب أن يكون موجودًا
+      - name: Check the App ID and the app record
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography requests
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
+          import os, time, jwt, requests
+          key = open(os.environ["ASC_KEY_FILE"]).read()
+          token = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+                             key, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]})
+          api = "https://api.appstoreconnect.apple.com/v1"
+          headers = {"Authorization": "Bearer " + token}
+          bundle = os.environ["BUNDLE_ID"]
+          found = requests.get(api + "/bundleIds", params={"filter[identifier]": bundle}, headers=headers, timeout=30).json()
+          if any(b["attributes"]["identifier"] == bundle for b in found.get("data", [])):
+              print("bundle id: already registered")
+          else:
+              body = {"data": {"type": "bundleIds", "attributes": {"identifier": bundle, "name": "bcard", "platform": "IOS"}}}
+              r = requests.post(api + "/bundleIds", json=body, headers=headers, timeout=30)
+              print("bundle id:", "registered" if r.status_code == 201 else f"error {r.status_code} {r.text[:300]}")
+              if r.status_code != 201:
+                  raise SystemExit(1)
+          apps = requests.get(api + "/apps", params={"filter[bundleId]": bundle}, headers=headers, timeout=30).json()
+          if not any(a["attributes"]["bundleId"] == bundle for a in apps.get("data", [])):
+              print("::error::No app with bundle id " + bundle + " in App Store Connect. Create it once: App Store Connect > Apps > + > New App, then run this again.")
+              raise SystemExit(1)
+          print("app record: found")
+          PY
+
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild -project Bcard.xcodeproj -scheme Bcard \
+            -sdk iphoneos -destination 'generic/platform=iOS' -configuration Release \
+            -archivePath build/Bcard.xcarchive archive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build-archive.log | xcbeautify --quiet
+          # الأرشيف غير موقّع، فنوقّعه توقيعًا مؤقتًا؛ خطوة التصدير تعيد التوقيع بشهادة التوزيع
+          codesign --force --sign - --timestamp=none build/Bcard.xcarchive/Products/Applications/Bcard.app
+
+      # التوقيع بشهادة توزيع تديرها Apple (cloud-managed)
+      - name: Sign for distribution
+        run: |
+          set -o pipefail
+          cat > ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/Bcard.xcarchive \
+            -exportOptionsPlist ExportOptions.plist -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_FILE" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee build-export.log | tail -30
+          ls -la build/export
+
+      - name: Upload to TestFlight
+        run: |
+          set -o pipefail
+          xcrun altool --upload-app -f build/export/*.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee build-upload.log | tail -15
+
+      - name: Remove API key
+        if: always()
+        working-directory: .
+        run: rm -rf "$HOME/.appstoreconnect/private_keys"
+
+      - name: Upload signing logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testflight-logs
+          path: ios/build-*.log
+          retention-days: 7
