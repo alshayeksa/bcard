@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -103,6 +105,22 @@ fun SettingsTab() {
             SettingRow(Icons.Rounded.Lock, L("set.changePw"), null) { sheet = Sheet.Password }
             HorizontalDivider(color = Palette.Line)
             SettingRow(Icons.AutoMirrored.Rounded.Logout, L("set.logout"), null) { sheet = Sheet.Logout }
+        }
+
+        if (model.pushAvailable) {
+            Section(L("set.notifications")) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L("set.push"), style = MaterialTheme.typography.titleMedium, color = Palette.Ink)
+                        Text(L("set.pushHint"), style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = model.pushOn, onCheckedChange = { model.setPush(it) },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Palette.Emerald, checkedThumbColor = Color.White),
+                    )
+                }
+            }
         }
 
         Section(L("set.about")) {

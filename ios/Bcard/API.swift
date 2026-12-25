@@ -200,6 +200,16 @@ final class API {
         return AppConfig(json: try await call("GET", "/app/config?p=ios&b=\(Config.build)&v=\(Config.version)&l=\(lang)\(device)", nil, base: other))
     }
 
+    /// يسجّل رمز الإشعارات لهذا الجهاز عند الخادم. رمز فارغ يلغي التسجيل.
+    func pushToken(_ token: String, lang: String) async {
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        _ = try? await call("POST", "/app/push", ["d": Config.deviceId, "p": "ios", "token": token, "lang": lang, "sandbox": sandbox])
+    }
+
     /// type: seen | click
     func messageEvent(id: String, type: String) async {
         _ = try? await call("POST", "/app/event", ["id": id, "type": type])

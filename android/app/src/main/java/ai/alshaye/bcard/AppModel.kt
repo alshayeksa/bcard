@@ -163,6 +163,17 @@ class AppModel(context: Context) {
     private var lastRemote = 0L
     private var remoteBusy = false
     private var remoteAgain = false
+
+    /** في هذا البناء إعداد Firebase، فالإشعارات ممكنة. */
+    val pushAvailable = PushService.available(app)
+    /** المستخدم فعّل إشعارات bcard على هذا الجهاز. */
+    var pushOn by mutableStateOf(prefs.getBoolean("pushOn", false))
+        private set
+    /** عرض تفعيل الإشعارات معروض الآن. */
+    var pushOffer by mutableStateOf(false)
+        private set
+    /** تضبطه الشاشة: يطلب من النظام إذن الإشعارات (أندرويد 13 فأحدث). */
+    var askNotifications: (() -> Unit)? = null
     private var poller: Job? = null
     private var live: LiveSocket? = null
     private var liveBase = ""
@@ -174,9 +185,76 @@ class AppModel(context: Context) {
 
     fun card(id: String): Card? = cards.firstOrNull { it.id == id }
 
+    // ---- الإشعارات ----
+
+    /** تفعيل أو إيقاف إشعارات bcard. التفعيل يطلب إذن النظام إن لزم؛ الإيقاف يحذف رمز الجهاز من الخادم. */
+    fun setPush(on: Boolean) {
+        if (!pushAvailable) return
+        if (!on) {
+            storePush(false)
+            scope.launch { api.pushToken("", lang) }
+            return
+        }
+        if (PushService.notificationsAllowed(app)) pushPermission(true)
+        else if (android.os.Build.VERSION.SDK_INT >= 33 && askNotifications != null) askNotifications?.invoke()
+        else pushPermission(false)
+    }
+
+    /** جواب النظام عن إذن الإشعارات. */
+    fun pushPermission(granted: Boolean) {
+        if (!granted) {
+            storePush(false)
+            fail(l10n("push.denied"))
+            return
+        }
+        storePush(true)
+        syncPush()
+    }
+
+    private fun storePush(on: Boolean) {
+        pushOn = on
+        prefs.edit().putBoolean("pushOn", on).apply()
+    }
+
+    /** يرسل رمز الجهاز إلى الخادم. المستخدم قد يوقف الإذن من إعدادات النظام، فيُلغى التسجيل. */
+    private fun syncPush() {
+        if (!pushAvailable || !pushOn) return
+        if (!PushService.notificationsAllowed(app)) {
+            storePush(false)
+            scope.launch { api.pushToken("", lang) }
+            return
+        }
+        PushService.requestToken(app) { token -> scope.launch { api.pushToken(token, lang) } }
+    }
+
+    fun pushTokenChanged() = syncPush()
+
+    /** وصل إشعار والتطبيق مفتوح، أو فُتح التطبيق بالضغط على إشعار. */
+    fun fromPush() {
+        scope.launch { checkRemote(force = true, register = false) }
+    }
+
+    /** يعرض على المستخدم تفعيل الإشعارات مرة واحدة، بعد دخوله وحين لا يشغله شيء آخر. */
+    fun offerPush() {
+        if (!pushAvailable || pushOn || prefs.getBoolean("pushAsked", false)) return
+        scope.launch {
+            delay(1_500)
+            if (phase != Phase.SignedIn || stack.isNotEmpty() || message != null || update != null || pushOffer || prefs.getBoolean("pushAsked", false)) return@launch
+            prefs.edit().putBoolean("pushAsked", true).apply()
+            pushOffer = true
+        }
+    }
+
+    fun answerPushOffer(yes: Boolean) {
+        pushOffer = false
+        if (yes) setPush(true)
+    }
+
     /** عند عودة التطبيق إلى الواجهة. */
     fun activated() {
         scope.launch { checkRemote(false) }
+        syncPush()
+        offerPush()
         liveWanted = true
         openLive()
         if (poller?.isActive == true) return
@@ -326,6 +404,7 @@ class AppModel(context: Context) {
                 user = api.me()
                 cards = api.cards()
                 phase = Phase.SignedIn
+                offerPush()
             } catch (e: ApiException) {
                 phase = if (api.signedIn) Phase.Offline else Phase.SignedOut
             }
@@ -336,6 +415,7 @@ class AppModel(context: Context) {
         if (value == lang) return
         lang = value
         prefs.edit().putString("lang", value).apply()
+        syncPush()
         if (phase == Phase.SignedIn) scope.launch { runCatching { api.updateMe(lang = value) }.onSuccess { user = it } }
     }
 
@@ -356,6 +436,7 @@ class AppModel(context: Context) {
         user = api.login(email, password)
         cards = api.cards()
         phase = Phase.SignedIn
+        offerPush()
     }
 
     suspend fun signup(name: String, email: String, password: String) {
@@ -363,6 +444,7 @@ class AppModel(context: Context) {
         user = u
         cards = listOf(card)
         phase = Phase.SignedIn
+        offerPush()
         // الحساب الجديد يبدأ ببطاقة فارغة: نفتح محرّرها مباشرة
         stack.add(Screen.Edit(card.id))
     }
@@ -413,7 +495,10 @@ class AppModel(context: Context) {
         user = api.updateMe(name = name)
     }
 
-    private companion object {
-        const val POLL_MS = 300_000L
+    companion object {
+        private const val POLL_MS = 300_000L
+
+        /** النموذج الحي في هذه العملية، لخدمة الإشعارات. */
+        var current: AppModel? = null
     }
 }

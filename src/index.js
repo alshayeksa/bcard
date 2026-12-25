@@ -246,6 +246,122 @@ async function touchDevice(request, env, d) {
   await env.DB.batch(stmts);
 }
 
+/* ------------------------------ push notifications ------------------------------ */
+// The Worker talks to Apple (APNs) and Firebase (FCM) directly. Without the secrets nothing is sent and the rest works.
+// Secrets: APNS_KEY (.p8 text), APNS_KEY_ID, APNS_TEAM_ID; FCM_SERVICE_ACCOUNT (service-account JSON, raw or base64).
+const APNS_TOPIC = 'ai.alshaye.bcard';
+const PUSH_TTL = 3 * 86400;
+const pushReady = (env) => ({ ios: !!(env.APNS_KEY && env.APNS_KEY_ID && env.APNS_TEAM_ID), android: !!env.FCM_SERVICE_ACCOUNT });
+const b64url = (data) => btoa(typeof data === 'string' ? data : String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const pemBytes = (pem) => Uint8Array.from(atob(pem.replace(/-----(BEGIN|END) PRIVATE KEY-----|\s/g, '')), (c) => c.charCodeAt(0));
+
+let apnsAuth = { at: 0, token: '' };
+async function apnsToken(env) {
+  if (apnsAuth.token && Date.now() - apnsAuth.at < 40 * 60000) return apnsAuth.token; // Apple accepts a token for an hour
+  const key = await crypto.subtle.importKey('pkcs8', pemBytes(env.APNS_KEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const unsigned = `${b64url(JSON.stringify({ alg: 'ES256', kid: env.APNS_KEY_ID }))}.${b64url(JSON.stringify({ iss: env.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) }))}`;
+  const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(unsigned));
+  apnsAuth = { at: Date.now(), token: `${unsigned}.${b64url(signature)}` };
+  return apnsAuth.token;
+}
+
+/* Each sender returns 'sent', 'gone' (the token is dead and is removed) or 'failed'. */
+async function apnsSend(env, row, note) {
+  const host = env.APNS_URL || (row.sandbox ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com');
+  try {
+    const response = await fetch(`${host}/3/device/${row.token}`, {
+      method: 'POST',
+      headers: {
+        authorization: `bearer ${await apnsToken(env)}`, 'apns-topic': env.APNS_BUNDLE_ID || APNS_TOPIC, 'apns-push-type': 'alert', 'apns-priority': '10',
+        'apns-expiration': String(Math.floor(Date.now() / 1000) + PUSH_TTL), 'apns-collapse-id': note.id,
+      },
+      body: JSON.stringify({ aps: { alert: { title: note.title, body: note.body }, sound: 'default' }, mid: note.id, link: note.link }),
+    });
+    if (response.ok) return 'sent';
+    const reason = (await response.json().catch(() => ({}))).reason || '';
+    if (response.status === 410 || reason === 'BadDeviceToken' || reason === 'Unregistered' || reason === 'DeviceTokenNotForTopic') return 'gone';
+    if (reason === 'ExpiredProviderToken' || reason === 'InvalidProviderToken') apnsAuth = { at: 0, token: '' };
+    console.error('apns', response.status, reason);
+    return 'failed';
+  } catch (e) {
+    console.error('apns', e && e.message);
+    return 'failed';
+  }
+}
+
+let fcmAuth = { at: 0, token: '', project: '' };
+let fcmPending = null;
+/* Sends run in parallel: they share one request for the access token. */
+function fcmAccess(env) {
+  if (fcmAuth.token && Date.now() - fcmAuth.at < 45 * 60000) return Promise.resolve(fcmAuth); // Google accepts a token for an hour
+  if (!fcmPending) fcmPending = fcmLogin(env).finally(() => { fcmPending = null; });
+  return fcmPending;
+}
+async function fcmLogin(env) {
+  const raw = env.FCM_SERVICE_ACCOUNT.trim();
+  const account = JSON.parse(raw.startsWith('{') ? raw : new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
+  const key = await crypto.subtle.importKey('pkcs8', pemBytes(account.private_key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const t = Math.floor(Date.now() / 1000);
+  const claims = { iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: t, exp: t + 3600 };
+  const unsigned = `${b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64url(JSON.stringify(claims))}`;
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned));
+  const response = await fetch(env.FCM_URL ? `${env.FCM_URL}/token` : 'https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${b64url(signature)}` }),
+  });
+  const token = (await response.json()).access_token;
+  if (!token) throw new Error('no access token');
+  fcmAuth = { at: Date.now(), token, project: account.project_id };
+  return fcmAuth;
+}
+
+async function fcmSend(env, row, note) {
+  try {
+    const auth = await fcmAccess(env);
+    const response = await fetch(`${env.FCM_URL || 'https://fcm.googleapis.com'}/v1/projects/${auth.project}/messages:send`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${auth.token}`, 'content-type': 'application/json' },
+      // a notification payload: Android shows it itself while the app is closed. Data values are strings only.
+      body: JSON.stringify({ message: { token: row.token, notification: { title: note.title, body: note.body }, data: { mid: note.id, link: note.link },
+        android: { priority: 'HIGH', ttl: PUSH_TTL + 's', collapse_key: note.id, notification: { channel_id: 'messages', tag: note.id } } } }),
+    });
+    if (response.ok) return 'sent';
+    const status = ((await response.json().catch(() => ({}))).error || {}).status || '';
+    if (response.status === 404 || status === 'UNREGISTERED' || status === 'NOT_FOUND') return 'gone';
+    if (response.status === 401) fcmAuth = { at: 0, token: '', project: '' };
+    console.error('fcm', response.status, status);
+    return 'failed';
+  } catch (e) {
+    console.error('fcm', e && e.message);
+    return 'failed';
+  }
+}
+
+/* One batch of a notification job: the next tokens after `cursor`. Small batches keep each run inside the platform's
+   limits on outgoing requests; the Live object calls this again until `done`. */
+const PUSH_BATCH = 30;
+async function pushBatch(env, id, cursor) {
+  const m = await env.DB.prepare('SELECT * FROM messages WHERE id = ?').bind(id).first();
+  if (!m || !m.active) return { done: true, cursor };
+  const ready = pushReady(env);
+  const platforms = ['ios', 'android'].filter((p) => (m.platform === 'all' || m.platform === p) && ready[p]);
+  if (!platforms.length) return { done: true, cursor };
+  const rows = (await env.DB.prepare(`SELECT rowid AS rid, device, platform, token, sandbox, lang FROM push_tokens WHERE rowid > ? AND platform IN (${platforms.map(() => '?').join(',')}) ORDER BY rowid LIMIT ?`)
+    .bind(cursor, ...platforms, PUSH_BATCH).all()).results;
+  if (!rows.length) return { done: true, cursor };
+  const pick = (ar, en, lang) => (lang === 'en' ? en || ar : ar || en);
+  const results = await Promise.all(rows.map((row) => {
+    const note = { id: m.id, title: pick(m.title_ar, m.title_en, row.lang), body: pick(m.body_ar, m.body_en, row.lang), link: m.link };
+    return row.platform === 'ios' ? apnsSend(env, row, note) : fcmSend(env, row, note);
+  }));
+  const sent = results.filter((r) => r === 'sent').length;
+  const gone = rows.filter((_, i) => results[i] === 'gone');
+  const stmts = [env.DB.prepare('UPDATE messages SET push_sent = push_sent + ?, push_failed = push_failed + ? WHERE id = ?').bind(sent, rows.length - sent, id)];
+  for (const row of gone) stmts.push(env.DB.prepare('DELETE FROM push_tokens WHERE device = ? AND token = ?').bind(row.device, row.token));
+  await env.DB.batch(stmts);
+  return { done: rows.length < PUSH_BATCH, cursor: rows[rows.length - 1].rid };
+}
+
 const liveHub = (env) => env.LIVE.get(env.LIVE.idFromName('all'));
 
 /* Tells every open app that settings or messages changed. A failure here never fails the save. */
@@ -332,6 +448,28 @@ async function handleApi(request, env, ctx, url) {
     if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('WebSocket required', { status: 426, headers: secure() });
     if (!(await allow(env, 'lv:' + clientIp(request), 240, 3600))) throw new HttpError(429, 'rate_limited');
     return liveHub(env).fetch(request);
+  }
+
+  /* Public: an app that opted in to notifications registers its push token; an empty token removes it. */
+  if (route === 'POST /app/push') {
+    const b = await readJson(request, 8192);
+    const device = typeof b.d === 'string' && /^[A-Za-z0-9-]{16,40}$/.test(b.d) ? b.d : '';
+    const platform = b.p === 'ios' || b.p === 'android' ? b.p : '';
+    const token = typeof b.token === 'string' ? b.token : '';
+    if (!device || !platform) throw new HttpError(400, 'bad_request');
+    if (!(await allow(env, 'pt:' + clientIp(request), 60, 3600))) throw new HttpError(429, 'rate_limited');
+    if (!token) {
+      await env.DB.prepare('DELETE FROM push_tokens WHERE device = ?').bind(device).run();
+      return json({ ok: true });
+    }
+    if (!(platform === 'ios' ? /^[0-9a-f]{64,200}$/.test(token) : /^[A-Za-z0-9_:.-]{32,600}$/.test(token))) throw new HttpError(400, 'bad_request');
+    await env.DB.batch([
+      // a token belongs to one install: a reinstalled app gets a new device id but may keep its token
+      env.DB.prepare('DELETE FROM push_tokens WHERE token = ? AND device <> ?').bind(token, device),
+      env.DB.prepare('INSERT INTO push_tokens (device, platform, token, sandbox, lang, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(device) DO UPDATE SET platform = excluded.platform, token = excluded.token, sandbox = excluded.sandbox, lang = excluded.lang, updated_at = excluded.updated_at')
+        .bind(device, platform, token, b.sandbox ? 1 : 0, b.lang === 'en' ? 'en' : 'ar', now()),
+    ]);
+    return json({ ok: true });
   }
 
   /* Public: an app reports that a message was shown or its link opened. */
@@ -559,14 +697,18 @@ async function handleApi(request, env, ctx, url) {
     }
 
     if (route === 'GET /admin/app') {
-      const [s, msgs, devices] = await Promise.all([
+      const [s, msgs, devices, tokens] = await Promise.all([
         appSettings(env),
         env.DB.prepare("SELECT m.*, (SELECT COALESCE(SUM(n), 0) FROM stats WHERE metric = 'msg_seen' AND k = m.id) AS seen, (SELECT COALESCE(SUM(n), 0) FROM stats WHERE metric = 'msg_click' AND k = m.id) AS clicks FROM messages m ORDER BY m.created_at DESC LIMIT 100").all(),
         env.DB.prepare('SELECT platform, COUNT(*) AS n, MAX(build) AS maxBuild, MIN(build) AS minBuild FROM devices GROUP BY platform').all(),
+        env.DB.prepare('SELECT platform, COUNT(*) AS n FROM push_tokens GROUP BY platform').all(),
       ]);
+      const ready = pushReady(env);
+      const count = (p) => (tokens.results.find((r) => r.platform === p) || { n: 0 }).n;
       return json({
         settings: s, origin: url.origin, now: now(), devices: devices.results,
-        messages: msgs.results.map((m) => ({ ...messageOut(m), platform: m.platform, startsAt: m.starts_at, endsAt: m.ends_at, active: !!m.active, createdAt: m.created_at, seen: m.seen, clicks: m.clicks })),
+        push: { ios: { ready: ready.ios, devices: count('ios') }, android: { ready: ready.android, devices: count('android') } },
+        messages: msgs.results.map((m) => ({ ...messageOut(m), platform: m.platform, startsAt: m.starts_at, endsAt: m.ends_at, active: !!m.active, createdAt: m.created_at, seen: m.seen, clicks: m.clicks, pushedAt: m.pushed_at, pushSent: m.push_sent, pushFailed: m.push_failed })),
       });
     }
 
@@ -613,6 +755,23 @@ async function handleApi(request, env, ctx, url) {
         await env.DB.prepare("INSERT INTO settings (k, v) VALUES ('app', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(next)).run();
         nudge(env, ctx);
         return json({ ok: true, settings: next });
+      }
+
+      /* Sends a message as a push notification, once. Editing or saving a message never sends one. */
+      if (route === 'POST /admin/push') {
+        const id = typeof b.id === 'string' && /^[a-f0-9-]{36}$/.test(b.id) ? b.id : '';
+        const m = id ? await env.DB.prepare('SELECT * FROM messages WHERE id = ?').bind(id).first() : null;
+        if (!m) throw new HttpError(404, 'not_found');
+        const t = now();
+        if (!m.active || m.starts_at > t || (m.ends_at && m.ends_at <= t)) throw new HttpError(409, 'push_not_live');
+        const ready = pushReady(env);
+        const wants = (p) => (m.platform === 'all' || m.platform === p) && ready[p];
+        if (!wants('ios') && !wants('android')) throw new HttpError(409, 'push_unconfigured');
+        // the claim is atomic: two presses send once
+        const claim = await env.DB.prepare('UPDATE messages SET pushed_at = ?, push_sent = 0, push_failed = 0 WHERE id = ? AND pushed_at = 0').bind(t, id).run();
+        if (!claim.meta.changes) throw new HttpError(409, 'push_done');
+        await liveHub(env).fetch('https://live/push', { method: 'POST', body: JSON.stringify({ id }) });
+        return json({ ok: true });
       }
 
       if (route === 'POST /admin/message') {
@@ -904,10 +1063,32 @@ export class Live extends DurableObject {
       }
       return new Response(String(sent));
     }
+    if (new URL(request.url).pathname === '/push') {
+      const { id } = await request.json();
+      await this.ctx.storage.put('job:' + id, 0);
+      await this.ctx.storage.setAlarm(Date.now());
+      return new Response('queued');
+    }
     if (sockets.length >= 20000) return new Response('busy', { status: 503 });
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  /* Notification jobs: one small batch per run, then the alarm is set again until every job is finished. */
+  async alarm() {
+    const jobs = await this.ctx.storage.list({ prefix: 'job:', limit: 1 });
+    for (const [key, cursor] of jobs) {
+      let next = { done: true, cursor };
+      try {
+        next = await pushBatch(this.env, key.slice(4), cursor);
+      } catch (e) {
+        console.error('push', e && e.message); // a broken job is dropped, not retried forever
+      }
+      if (next.done) await this.ctx.storage.delete(key);
+      else await this.ctx.storage.put(key, next.cursor);
+    }
+    if ((await this.ctx.storage.list({ prefix: 'job:', limit: 1 })).size) await this.ctx.storage.setAlarm(Date.now() + 250);
   }
 
   webSocketMessage() {}

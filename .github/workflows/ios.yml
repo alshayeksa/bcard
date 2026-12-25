@@ -258,6 +258,17 @@ jobs:
               print("::error::No app with bundle id " + bundle + " in App Store Connect. Create it once: App Store Connect > Apps > + > New App, then run this again.")
               raise SystemExit(1)
           print("app record: found")
+          # صلاحية الإشعارات يجب أن تكون مفعّلة على معرّف التطبيق ليحملها ملف التوقيع
+          found = requests.get(api + "/bundleIds", params={"filter[identifier]": bundle}, headers=headers, timeout=30).json()
+          ids = [b["id"] for b in found.get("data", []) if b["attributes"]["identifier"] == bundle]
+          if not ids:
+              raise SystemExit("bundle id not found: " + str(found.get("errors")))
+          body = {"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "PUSH_NOTIFICATIONS"},
+                           "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": ids[0]}}}}}
+          r = requests.post(api + "/bundleIdCapabilities", json=body, headers=headers, timeout=30)
+          print("push capability:", "enabled" if r.status_code == 201 else "already enabled" if r.status_code == 409 else f"error {r.status_code} {r.text[:300]}")
+          if r.status_code not in (201, 409):
+              raise SystemExit(1)
           PY
 
       - name: Archive
@@ -268,8 +279,15 @@ jobs:
             -archivePath build/Bcard.xcarchive archive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build-archive.log | xcbeautify --quiet
-          # الأرشيف غير موقّع، فنوقّعه توقيعًا مؤقتًا؛ خطوة التصدير تعيد التوقيع بشهادة التوزيع
-          codesign --force --sign - --timestamp=none build/Bcard.xcarchive/Products/Applications/Bcard.app
+          # الأرشيف غير موقّع، فنوقّعه توقيعًا مؤقتًا يحمل صلاحيات التطبيق (الإشعارات).
+          # خطوة التصدير تقرأ الصلاحيات من هذا التوقيع ثم تعيد التوقيع بشهادة التوزيع.
+          app="build/Bcard.xcarchive/Products/Applications/Bcard.app"
+          for framework in "$app"/Frameworks/*.framework; do
+            [ -e "$framework" ] && codesign --force --sign - --timestamp=none "$framework"
+          done
+          codesign --force --sign - --timestamp=none --entitlements Bcard/Bcard.entitlements "$app"
+          echo "archive entitlement keys:"
+          codesign -d --entitlements :- "$app" 2>/dev/null | plutil -convert json -o - - | python3 -c "import json,sys; print(sorted(json.load(sys.stdin)))" || true
 
       # التوقيع بشهادة توزيع تديرها Apple (cloud-managed)
       - name: Sign for distribution
@@ -292,6 +310,15 @@ jobs:
             -authenticationKeyPath "$ASC_KEY_FILE" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee build-export.log | tail -30
           ls -la build/export
+
+      # بلا هذه الصلاحية يرفض النظام تسجيل الجهاز للإشعارات، فلا تُرفع نسخة تفتقدها
+      - name: Verify push entitlement in the signed app
+        run: |
+          rm -rf verify && mkdir verify && unzip -q build/export/*.ipa -d verify
+          codesign -d --entitlements :- verify/Payload/Bcard.app 2>/dev/null > entitlements.plist
+          plutil -convert json -o entitlements.json entitlements.plist
+          python3 -c "import json; e=json.load(open('entitlements.json')); print('entitlement keys:', sorted(e)); print('aps-environment:', e.get('aps-environment')); raise SystemExit(0 if e.get('aps-environment') == 'production' else 1)"
+          rm -rf verify entitlements.plist entitlements.json
 
       - name: Upload to TestFlight
         run: |

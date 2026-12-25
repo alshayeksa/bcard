@@ -20,7 +20,10 @@ const S = {
     'msg.send': 'نشر الرسالة', 'msg.update': 'حفظ التعديل', 'msg.cancel': 'إلغاء', 'msg.list': 'الرسائل', 'msg.none': 'لا توجد رسائل بعد.',
     'msg.live': 'تظهر الآن', 'msg.paused': 'متوقفة', 'msg.scheduled': 'مجدولة', 'msg.ended': 'انتهت', 'msg.seen': 'شاهدها', 'msg.clicks': 'ضغط الرابط',
     'msg.pause': 'إيقاف', 'msg.resume': 'تشغيل', 'msg.del': 'حذف', 'msg.delAsk': 'حذف هذه الرسالة؟', 'msg.delBody': 'ستختفي من التطبيقات وتُحذف أرقامها.', 'msg.oneLang': 'لغة واحدة تكفي؛ تظهر لمن لغته الأخرى أيضًا.',
-    'msg.note': 'الرسالة تظهر داخل التطبيق عند فتحه، وليست إشعارًا يصل والتطبيق مغلق.',
+    'msg.note': 'الرسالة تظهر داخل التطبيق فور نشرها إن كان مفتوحًا، أو عند فتحه. لتصل والتطبيق مغلق أرسلها كإشعار من قائمة الرسائل.',
+    'msg.push': 'إرسال كإشعار', 'msg.pushAsk': 'إرسال هذه الرسالة كإشعار؟', 'msg.pushBody': 'تصل إلى كل من فعّل الإشعارات ({n} جهازًا) حتى والتطبيق مغلق. لا يمكن التراجع، ولا تُرسل الرسالة نفسها مرتين.',
+    'msg.pushStarted': 'بدأ إرسال الإشعار', 'msg.pushed': 'أُرسلت كإشعار', 'msg.pushSent': 'قُبل', 'msg.pushFailed': 'تعذّر',
+    'msg.pushDevices': 'الأجهزة التي فعّلتها', 'msg.pushReady': 'جاهز', 'msg.pushNotReady': 'مفاتيح الإرسال غير مضبوطة', 'msg.pushTitle': 'الإشعارات',
     'st.title': 'الإحصائيات', 'st.sub': 'الموقع والتطبيقات', 'st.d7': '7 أيام', 'st.d30': '30 يومًا', 'st.d90': '90 يومًا', 'st.csv': 'تصدير CSV',
     'st.users': 'المستخدمون', 'st.cards': 'البطاقات', 'st.views': 'مشاهدات البطاقات', 'st.saves': 'حفظ جهة الاتصال', 'st.contacts': 'بيانات تركها الزوار', 'st.devices': 'أجهزة التطبيق', 'st.active7': 'أجهزة نشطة (7 أيام)', 'st.requests': 'طلبات أسماء جديدة',
     'st.inRange': 'في المدة', 'st.all': 'الإجمالي',
@@ -46,7 +49,10 @@ const S = {
     'msg.send': 'Publish message', 'msg.update': 'Save changes', 'msg.cancel': 'Cancel', 'msg.list': 'Messages', 'msg.none': 'No messages yet.',
     'msg.live': 'Showing now', 'msg.paused': 'Paused', 'msg.scheduled': 'Scheduled', 'msg.ended': 'Ended', 'msg.seen': 'Seen', 'msg.clicks': 'Link taps',
     'msg.pause': 'Pause', 'msg.resume': 'Resume', 'msg.del': 'Delete', 'msg.delAsk': 'Delete this message?', 'msg.delBody': 'It disappears from the apps and its numbers are removed.', 'msg.oneLang': 'One language is enough; it is shown to the other language too.',
-    'msg.note': 'The message appears inside the app when it opens. It is not a notification that arrives while the app is closed.',
+    'msg.note': 'The message appears inside the app at once if it is open, or when it opens. To reach closed apps, send it as a notification from the list.',
+    'msg.push': 'Send as notification', 'msg.pushAsk': 'Send this message as a notification?', 'msg.pushBody': 'It reaches everyone who turned notifications on ({n} devices), even with the app closed. This cannot be undone, and a message is never sent twice.',
+    'msg.pushStarted': 'Sending the notification', 'msg.pushed': 'Sent as notification', 'msg.pushSent': 'accepted', 'msg.pushFailed': 'failed',
+    'msg.pushDevices': 'Notifications on', 'msg.pushReady': 'ready', 'msg.pushNotReady': 'sending keys are not set', 'msg.pushTitle': 'Notifications',
     'st.title': 'Statistics', 'st.sub': 'Site and apps', 'st.d7': '7 days', 'st.d30': '30 days', 'st.d90': '90 days', 'st.csv': 'Export CSV',
     'st.users': 'Users', 'st.cards': 'Cards', 'st.views': 'Card views', 'st.saves': 'Contact saves', 'st.contacts': 'Details left by visitors', 'st.devices': 'App devices', 'st.active7': 'Active devices (7 days)', 'st.requests': 'New name requests',
     'st.inRange': 'in range', 'st.all': 'Total',
@@ -126,13 +132,17 @@ async function messagesPage(ctx) {
   const stateOf = (m) => (!m.active ? 'paused' : m.endsAt && m.endsAt <= d.now ? 'ended' : m.startsAt > d.now ? 'scheduled' : 'live');
   const chip = { live: 'granted', paused: 'rejected', ended: 'rejected', scheduled: '' };
   const when = (m) => [m.startsAt ? ctx.fmtDate(m.startsAt) : '', m.endsAt ? ctx.fmtDate(m.endsAt) : ''].filter(Boolean).join(' ← ');
+  const push = d.push || { ios: { ready: false, devices: 0 }, android: { ready: false, devices: 0 } };
+  const reach = (m) => ['ios', 'android'].filter((p) => (m.platform === 'all' || m.platform === p) && push[p].ready).reduce((n, p) => n + push[p].devices, 0);
+  const canPush = (m) => ['ios', 'android'].some((p) => (m.platform === 'all' || m.platform === p) && push[p].ready);
+  const pushLine = ['ios', 'android'].map((p) => `<span>${esc(platName(p))}: <b dir="ltr">${num(push[p].devices)}</b> · ${esc(a(push[p].ready ? 'msg.pushReady' : 'msg.pushNotReady'))}</span>`).join('');
   const list = d.messages.length ? d.messages.map((m) => {
     const st = stateOf(m);
     return `<div class="adm-row"><div style="min-width:0;flex:1">
         <b>${esc(m.title.ar || m.title.en)}</b> <span class="chip ${chip[st]}">${esc(a('msg.' + st))}</span> <span class="chip">${esc(m.platform === 'all' ? a('msg.all') : platName(m.platform))}</span>
         <div class="ct-note">${esc(m.body.ar || m.body.en)}</div>
-        <div class="ct-meta"><span>${esc(ctx.fmtDate(m.createdAt))}</span>${when(m) ? `<span>${esc(when(m))}</span>` : ''}<span>${esc(a('msg.seen'))}: <b dir="ltr">${num(m.seen)}</b></span>${m.link ? `<span>${esc(a('msg.clicks'))}: <b dir="ltr">${num(m.clicks)}</b></span>` : ''}</div></div>
-      <div class="ct-actions"><button type="button" class="btn btn-ghost btn-sm" data-x="edit" data-id="${esc(m.id)}">${esc(a('msg.edit'))}</button>
+        <div class="ct-meta"><span>${esc(ctx.fmtDate(m.createdAt))}</span>${when(m) ? `<span>${esc(when(m))}</span>` : ''}<span>${esc(a('msg.seen'))}: <b dir="ltr">${num(m.seen)}</b></span>${m.link ? `<span>${esc(a('msg.clicks'))}: <b dir="ltr">${num(m.clicks)}</b></span>` : ''}${m.pushedAt ? `<span>${esc(a('msg.pushed'))} ${esc(ctx.fmtDate(m.pushedAt))}: ${esc(a('msg.pushSent'))} <b dir="ltr">${num(m.pushSent)}</b> · ${esc(a('msg.pushFailed'))} <b dir="ltr">${num(m.pushFailed)}</b></span>` : ''}</div></div>
+      <div class="ct-actions">${st === 'live' && !m.pushedAt && canPush(m) ? `<button type="button" class="btn btn-ghost btn-sm" data-x="push" data-id="${esc(m.id)}">${icon('megaphone', 16)}${esc(a('msg.push'))}</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-x="edit" data-id="${esc(m.id)}">${esc(a('msg.edit'))}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-x="toggle" data-id="${esc(m.id)}">${esc(a(m.active ? 'msg.pause' : 'msg.resume'))}</button>
         <button type="button" class="btn btn-ghost btn-sm btn-icon" data-x="del" data-id="${esc(m.id)}" aria-label="${esc(a('msg.del'))}" title="${esc(a('msg.del'))}">${icon('trash-2', 16)}</button></div></div>`;
   }).join('') : `<p class="hint">${esc(a('msg.none'))}</p>`;
@@ -157,7 +167,7 @@ async function messagesPage(ctx) {
         <div class="up-actions"><button type="submit" class="btn btn-primary">${esc(a(cur ? 'msg.update' : 'msg.send'))}</button>${cur ? `<button type="button" class="btn btn-ghost" data-x="cancel">${esc(a('msg.cancel'))}</button>` : ''}</div>
         <p class="hint">${esc(a('msg.note'))}</p>
       </form></section>
-    <section class="panel"><div class="panel-h">${icon('megaphone', 20)}<h2>${esc(a('msg.list'))}</h2></div><div class="adm-list" id="adx-list">${list}</div></section>`);
+    <section class="panel"><div class="panel-h">${icon('megaphone', 20)}<h2>${esc(a('msg.list'))}</h2></div><div class="ct-meta" style="margin-bottom:12px"><span><b>${esc(a('msg.pushTitle'))}</b> · ${esc(a('msg.pushDevices'))}</span>${pushLine}</div><div class="adm-list" id="adx-list">${list}</div></section>`);
   const body = (m, over = {}) => ({ id: m.id, titleAr: m.title.ar, titleEn: m.title.en, bodyAr: m.body.ar, bodyEn: m.body.en, link: m.link, platform: m.platform, startsAt: m.startsAt, endsAt: m.endsAt, active: m.active, ...over });
   ctx.$('#adx-msg').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -178,6 +188,13 @@ async function messagesPage(ctx) {
       if (!m) return;
       if (el.dataset.x === 'edit') { editingId = m.id; await ctx.rerender(); window.scrollTo(0, 0); return; }
       if (el.dataset.x === 'toggle') await ctx.api('POST', '/admin/message', body(m, { active: !m.active }));
+      if (el.dataset.x === 'push') {
+        if (!(await ctx.confirmDialog({ title: a('msg.pushAsk'), body: a('msg.pushBody').replace('{n}', num(reach(m))), ok: a('msg.push') }))) return;
+        await ctx.api('POST', '/admin/push', { id: m.id });
+        ctx.toast(a('msg.pushStarted'));
+        // the numbers arrive as the batches finish
+        setTimeout(() => { if (location.hash === '#admin/messages') ctx.rerender(); }, 4000);
+      }
       if (el.dataset.x === 'del') {
         if (!(await ctx.confirmDialog({ title: a('msg.delAsk'), body: a('msg.delBody'), ok: a('msg.del'), danger: true }))) return;
         await ctx.api('POST', '/admin/message', { id: m.id, remove: true });

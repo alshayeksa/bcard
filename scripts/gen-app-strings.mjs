@@ -44,6 +44,15 @@ const S = {
   'up.button': ['تحديث', 'Update'],
   'up.noLink': ['حدّث التطبيق من المتجر ثم افتحه من جديد.', 'Update the app from the store, then open it again.'],
   'msg.open': ['عرض التفاصيل', 'View details'],
+  'push.askTitle': ['تفعيل الإشعارات؟', 'Turn on notifications?'],
+  'push.askBody': ['نرسل لك تنبيهات مهمة وعروضًا من bcard. يمكنك إيقافها متى شئت من الإعدادات.', 'We send important notices and offers from bcard. You can turn them off any time in Settings.'],
+  'push.enable': ['تفعيل', 'Turn on'],
+  'push.later': ['ليس الآن', 'Not now'],
+  'push.denied': ['الإشعارات موقوفة من إعدادات الجهاز. فعّلها هناك أولًا.', 'Notifications are off in the device settings. Turn them on there first.'],
+  'push.channel': ['رسائل bcard', 'bcard messages'],
+  'set.notifications': ['الإشعارات', 'Notifications'],
+  'set.push': ['إشعارات bcard', 'bcard notifications'],
+  'set.pushHint': ['تنبيهات مهمة وعروض. يمكنك إيقافها في أي وقت.', 'Important notices and offers. You can turn them off any time.'],
 
   'tab.cards': ['بطاقاتي', 'My cards'],
   'tab.settings': ['الإعدادات', 'Settings'],
@@ -247,7 +256,7 @@ let missing = 0;
 for (const file of [...walk(path.join(root, 'android/app/src/main'), '.kt'), ...walk(path.join(root, 'ios/Bcard'), '.swift')]) {
   const src = fs.readFileSync(file, 'utf8');
   // Any quoted text shaped like a key counts, so keys chosen by an if/else are checked too. A trailing dot is a prefix.
-  for (const m of src.matchAll(/"((?:app|c|auth|tab|home|card|ed|pr|set|up|msg|t|e)\.[a-zA-Z0-9_.]*[a-zA-Z0-9_])"/g)) {
+  for (const m of src.matchAll(/"((?:app|c|auth|tab|home|card|ed|pr|set|up|msg|push|t|e)\.[a-zA-Z0-9_.]*[a-zA-Z0-9_])"/g)) {
     used.add(m[1]);
     if (!S[m[1]]) { missing++; console.log(`MISSING ${m[1]}  (${path.relative(root, file)})`); }
   }

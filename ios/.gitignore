@@ -6,3 +6,4 @@ Payload/
 *.log
 Bcard/Info.plist
 .DS_Store
+Bcard/Bcard.entitlements

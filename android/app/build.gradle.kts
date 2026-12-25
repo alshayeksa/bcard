@@ -5,6 +5,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// إشعارات Firebase: ملف الإعداد خارج git. بدونه يُبنى التطبيق ويعمل بلا إشعارات.
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 // توقيع نسخة النشر (Google Play): القيم من متغيرات البيئة، أو من android/keystore.properties محليًا.
 // الملف والمفتاح خارج git. بدونهما تُبنى نسخة النشر غير موقّعة.
 val keystoreProperties = Properties().apply {
@@ -74,6 +77,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    // إشعارات رسائل لوحة التحكم (FCM)
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    implementation("com.google.firebase:firebase-messaging")
     // توليد رمز QR
     implementation("com.google.zxing:core:3.5.3")
 }

@@ -32,6 +32,16 @@ struct SettingsView: View {
                         })
                     }
                 }
+                SectionCard(title: L("set.notifications")) {
+                    Toggle(isOn: Binding(get: { model.pushOn }, set: { model.setPush($0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("set.push")).tj(16, .bold).foregroundColor(Palette.ink)
+                            Text(L("set.pushHint")).tj(12).foregroundColor(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .tint(Palette.emerald)
+                    .accessibilityIdentifier("pushToggle")
+                }
                 SectionCard(title: L("set.about")) {
                     SettingRow(icon: "globe", title: L("set.website"), value: Config.host, ltr: true, trailing: "arrow.up.right") {
                         Actions.open(Config.base) { model.say(L("card.noApp"), .error) }

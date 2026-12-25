@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 import Security
 
 /// رمز الجلسة في Keychain: مشفّر، خاص بهذا الجهاز، ولا يدخل في النسخ الاحتياطي.
@@ -110,6 +111,10 @@ final class AppModel: ObservableObject {
     private var lastRemote = Date.distantPast
     private var remoteBusy = false
     private var remoteAgain = false
+    /// المستخدم فعّل إشعارات bcard على هذا الجهاز.
+    @Published private(set) var pushOn = UserDefaults.standard.bool(forKey: "pushOn")
+    private var pushToken: String?
+    private var pushWatch: [NSObjectProtocol] = []
     private var poller: Task<Void, Never>?
     static let pollSeconds: UInt64 = 300
     private var live: LiveSocket?
@@ -142,6 +147,83 @@ final class AppModel: ObservableObject {
         demo = mode
         lang = first
         api = API(store: mode != nil ? MemorySessionStore() : KeychainSessionStore())
+        guard !remoteOff else { return }
+        let center = NotificationCenter.default
+        pushWatch.append(center.addObserver(forName: .pushToken, object: nil, queue: .main) { [weak self] note in
+            let token = note.object as? String
+            Task { @MainActor in
+                guard let self = self, let token = token else { return }
+                self.pushToken = token
+                self.sendPushToken()
+            }
+        })
+        pushWatch.append(center.addObserver(forName: .pushArrived, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.checkRemote(force: true, register: false) }
+        })
+    }
+
+    // MARK: الإشعارات
+
+    /// تفعيل أو إيقاف إشعارات bcard. التفعيل يطلب إذن النظام؛ الإيقاف يحذف رمز الجهاز من الخادم.
+    func setPush(_ on: Bool) {
+        guard !remoteOff else { return }
+        guard on else {
+            storePush(false)
+            UIApplication.shared.unregisterForRemoteNotifications()
+            Task { await api.pushToken("", lang: lang) }
+            return
+        }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            Task { @MainActor in
+                guard granted else {
+                    self.storePush(false)
+                    self.say(L("push.denied"), .error)
+                    return
+                }
+                self.storePush(true)
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        }
+    }
+
+    private func storePush(_ on: Bool) {
+        pushOn = on
+        UserDefaults.standard.set(on, forKey: "pushOn")
+    }
+
+    private func sendPushToken() {
+        guard pushOn, let token = pushToken else { return }
+        Task { await api.pushToken(token, lang: lang) }
+    }
+
+    /// عند كل تشغيل: رمز الجهاز قد يتغيّر، والمستخدم قد يوقف الإذن من إعدادات النظام.
+    private func refreshPush() {
+        guard !remoteOff, pushOn else { return }
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let status = settings.authorizationStatus
+            Task { @MainActor in
+                if status == .denied {
+                    self.storePush(false)
+                    await self.api.pushToken("", lang: self.lang)
+                } else {
+                    UIApplication.shared.registerForRemoteNotifications()
+                }
+            }
+        }
+    }
+
+    /// يعرض على المستخدم تفعيل الإشعارات مرة واحدة، بعد دخوله وحين لا يشغله شيء آخر.
+    func offerPush() {
+        guard !remoteOff, !pushOn, !UserDefaults.standard.bool(forKey: "pushAsked") else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard phase == .signedIn, editing == nil, dialog == nil, message == nil, update == nil, path.isEmpty,
+                  !UserDefaults.standard.bool(forKey: "pushAsked") else { return }
+            UserDefaults.standard.set(true, forKey: "pushAsked")
+            ask(AppDialog(icon: "bell.badge", title: L("push.askTitle"), body: L("push.askBody"), confirm: L("push.enable"), cancel: L("push.later")) { [weak self] in
+                self?.setPush(true)
+            })
+        }
     }
 
     func card(_ id: String) -> Card? { cards.first { $0.id == id } }
@@ -153,6 +235,8 @@ final class AppModel: ObservableObject {
     /// عند عودة التطبيق إلى الواجهة.
     func activated() {
         Task { await checkRemote() }
+        refreshPush()
+        offerPush()
         startPolling()
         liveWanted = true
         openLive()
@@ -243,6 +327,7 @@ final class AppModel: ObservableObject {
         if live != nil, liveBase != Config.base {
             closeLive()
             openLive()
+            sendPushToken()
         }
     }
 
@@ -311,6 +396,7 @@ final class AppModel: ObservableObject {
                 user = try await api.me()
                 cards = try await api.cards()
                 phase = .signedIn
+                offerPush()
             } catch {
                 phase = api.signedIn ? .offline : .signedOut
             }
@@ -323,6 +409,7 @@ final class AppModel: ObservableObject {
         Direction.apply(value)
         lang = value
         UserDefaults.standard.set(value, forKey: "lang")
+        sendPushToken()
         guard phase == .signedIn, demo == nil else { return }
         Task {
             if let u = try? await api.updateMe(lang: value) { user = u }
@@ -349,6 +436,7 @@ final class AppModel: ObservableObject {
         user = try await api.login(email: email, password: password)
         cards = try await api.cards()
         phase = .signedIn
+        offerPush()
     }
 
     func signup(name: String, email: String, password: String) async throws {
@@ -356,6 +444,7 @@ final class AppModel: ObservableObject {
         user = u
         cards = [card]
         phase = .signedIn
+        offerPush()
         // الحساب الجديد يبدأ ببطاقة فارغة: نفتح محرّرها مباشرة
         editing = EditTarget(id: card.id)
     }
@@ -448,5 +537,6 @@ final class AppModel: ObservableObject {
         default: break
         }
         phase = .signedIn
+        offerPush()
     }
 }

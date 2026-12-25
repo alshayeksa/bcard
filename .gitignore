@@ -5,3 +5,9 @@ node_modules
 # signing keys
 keys/
 *.p8
+
+# local push test keys
+tests/.push-test-keys.json
+
+# Firebase config (per project, kept out of the public repo)
+google-services.json

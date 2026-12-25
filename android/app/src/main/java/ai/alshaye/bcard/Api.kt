@@ -175,6 +175,11 @@ class Api(private val store: SessionStore, private val fixedBase: String? = null
         return AppConfig.fromJson(call("GET", "/app/config?p=android&b=${Config.build}&v=${enc(Config.versionName)}&l=$lang$device", null, other))
     }
 
+    /** يسجّل رمز الإشعارات لهذا الجهاز عند الخادم. رمز فارغ يلغي التسجيل. */
+    suspend fun pushToken(token: String, lang: String) {
+        runCatching { call("POST", "/app/push", JSONObject().put("d", Config.deviceId).put("p", "android").put("token", token).put("lang", lang)) }
+    }
+
     /** type: seen | click */
     suspend fun messageEvent(id: String, type: String) {
         runCatching { call("POST", "/app/event", JSONObject().put("id", id).put("type", type)) }

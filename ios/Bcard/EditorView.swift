@@ -41,6 +41,7 @@ struct EditorView: View {
 
     private func close() {
         model.editing = nil
+        model.offerPush()
     }
 
     private func back() {

@@ -10,7 +10,11 @@ import ai.alshaye.bcard.ui.MessageDialog
 import ai.alshaye.bcard.ui.UpdateRequiredScreen
 import ai.alshaye.bcard.ui.Palette
 import ai.alshaye.bcard.ui.PrimaryButton
+import ai.alshaye.bcard.ui.ConfirmDialog
+import android.content.Intent
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -58,9 +62,30 @@ class MainActivity : ComponentActivity() {
         // الحالة تبقى ما بقيت العملية، حتى لو أعاد النظام إنشاء الشاشة
         val model = shared ?: AppModel(applicationContext).also {
             shared = it
+            AppModel.current = it
             it.start()
         }
+        PushService.createChannel(this, model.l10n("push.channel"))
+        // إذن الإشعارات يُطلب عند تفعيل المستخدم لها فقط
+        val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> model.pushPermission(granted) }
+        model.askNotifications = { permission.launch("android.permission.POST_NOTIFICATIONS") }
+        if (savedInstanceState == null) openedFromPush(intent)
         setContent { Root(model) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openedFromPush(intent)
+    }
+
+    /** الضغط على إشعار يفتح التطبيق ومعه معرّف الرسالة: نقرأ الرسائل فورًا. */
+    private fun openedFromPush(intent: Intent?) {
+        if (intent?.extras?.containsKey("mid") == true) shared?.fromPush()
+    }
+
+    override fun onDestroy() {
+        shared?.askNotifications = null
+        super.onDestroy()
     }
 
     override fun onStart() {
@@ -103,6 +128,12 @@ private fun Root(model: AppModel) {
                     }
                     val message = model.message
                     if (message != null && model.phase != Phase.Loading) MessageDialog(message)
+                    else if (model.pushOffer) {
+                        ConfirmDialog(
+                            l10n("push.askTitle"), l10n("push.askBody"), l10n("push.enable"), onConfirm = { model.answerPushOffer(true) },
+                            onDismiss = { model.answerPushOffer(false) }, dismiss = l10n("push.later"), icon = Icons.Rounded.NotificationsActive,
+                        )
+                    }
                 }
                 Notice(model)
             }

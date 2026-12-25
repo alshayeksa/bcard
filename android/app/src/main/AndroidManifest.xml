@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- إشعارات رسائل bcard؛ تُطلب من المستخدم عند تفعيله الإشعارات فقط -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- فتح تطبيقات الاتصال والبريد وواتساب من البطاقة -->
     <queries>
@@ -33,6 +35,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- يستقبل إشعارات Firebase: رسائل لوحة التحكم -->
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="messages" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_card" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/notification" />
 
         <!-- مشاركة صورة البطاقة وملف جهة الاتصال مع التطبيقات الأخرى -->
         <provider
