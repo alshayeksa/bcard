@@ -74,6 +74,24 @@ await cfg('ios', 17, dev(1)); await wait(400);
 r = await admin('GET', '/api/admin/stats?range=7'); ok(r.json.days[6].active === activeBefore, 'the same device counts once a day');
 
 r = await admin('POST', '/api/admin/message', { id, remove: true }); r = await admin('GET', '/api/admin/app'); ok(!r.json.messages.some((x) => x.id === id), 'admin deletes the message');
+// القناة الحيّة: التطبيق المفتوح يُبلَّغ فور تغيّر الرسائل أو الإعدادات
+r = await anon('GET', '/api/app/live'); ok(r.status === 426, 'live channel needs a WebSocket');
+{
+  const ws = new WebSocket(BASE.replace('http', 'ws') + '/api/app/live');
+  const got = []; let waiter = null;
+  ws.onmessage = (e) => { got.push(String(e.data)); if (waiter) waiter(); };
+  const next = (ms) => new Promise((res) => { if (got.length) return res(got.shift()); const t = setTimeout(() => { waiter = null; res(null); }, ms); waiter = () => { clearTimeout(t); waiter = null; res(got.shift()); }; });
+  const opened = await new Promise((res) => { ws.onopen = () => res(true); ws.onerror = () => res(false); });
+  ok(opened, 'app opens the live channel without sign-in');
+  ws.send('ping'); ok((await next(3000)) === 'pong', 'live channel answers ping');
+  let m = await admin('POST', '/api/admin/message', { titleAr: 'حي', bodyAr: 'نص' }); const liveId = m.json.id;
+  ok((await next(3000)) === '{"t":"changed"}', 'a new message reaches the open app at once');
+  await admin('POST', '/api/admin/message', { id: liveId, titleAr: 'حي ٢', bodyAr: 'نص' }); ok((await next(3000)) === '{"t":"changed"}', 'an edited message is signalled');
+  await admin('POST', '/api/admin/message', { id: liveId, remove: true }); ok((await next(3000)) === '{"t":"changed"}', 'a deleted message is signalled');
+  await admin('POST', '/api/admin/app', saved); ok((await next(3000)) === '{"t":"changed"}', 'changed settings are signalled');
+  await user('POST', '/api/admin/message', { titleAr: 'x', bodyAr: 'y' }); ok((await next(1500)) === null, 'a refused save signals nothing');
+  ws.close();
+}
 r = await admin('POST', '/api/admin/app', saved); ok(r.status === 200, 'settings restored');
 sql(`DELETE FROM devices WHERE id LIKE '0000${rnd}-%'`);
 for (const c of [user, admin]) await c('DELETE', '/api/me', { password: pw });

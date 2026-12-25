@@ -1,3 +1,4 @@
+import { DurableObject } from 'cloudflare:workers';
 import qrcode from 'qrcode-generator';
 import { sanitizeCard, validateCard, renderCard, emptyCard, hasLang, tr, esc, normUrl, socialUrl, THEMES, SOCIALS } from '../public/js/card-core.js';
 import { buildVCard } from './vcard.js';
@@ -245,6 +246,13 @@ async function touchDevice(request, env, d) {
   await env.DB.batch(stmts);
 }
 
+const liveHub = (env) => env.LIVE.get(env.LIVE.idFromName('all'));
+
+/* Tells every open app that settings or messages changed. A failure here never fails the save. */
+function nudge(env, ctx) {
+  ctx.waitUntil(liveHub(env).fetch('https://live/poke', { method: 'POST' }).catch((e) => console.error('live', e && e.message)));
+}
+
 async function adminStats(env, range) {
   const days = [7, 30, 90].includes(range) ? range : 30;
   const t = now();
@@ -316,6 +324,14 @@ async function handleApi(request, env, ctx, url) {
     }
     const p = platform ? s[platform] : null;
     return json({ minBuild: p && p.on ? p.build : 0, storeUrl: p ? p.url : '', siteUrl: s.siteUrl || url.origin, messages: msgs.map(messageOut) });
+  }
+
+  /* Public: the live channel. An open app keeps a WebSocket here and is told at once when settings or messages change.
+     It carries no data, only the signal; the app then reads /app/config as usual. Native clients send no Origin. */
+  if (route === 'GET /app/live') {
+    if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('WebSocket required', { status: 426, headers: secure() });
+    if (!(await allow(env, 'lv:' + clientIp(request), 240, 3600))) throw new HttpError(429, 'rate_limited');
+    return liveHub(env).fetch(request);
   }
 
   /* Public: an app reports that a message was shown or its link opened. */
@@ -595,6 +611,7 @@ async function handleApi(request, env, ctx, url) {
         };
         const next = { ios: plat(b.ios), android: plat(b.android), siteUrl: httpsUrl(b.siteUrl, true) };
         await env.DB.prepare("INSERT INTO settings (k, v) VALUES ('app', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(next)).run();
+        nudge(env, ctx);
         return json({ ok: true, settings: next });
       }
 
@@ -606,6 +623,7 @@ async function handleApi(request, env, ctx, url) {
             env.DB.prepare('DELETE FROM messages WHERE id = ?').bind(id),
             env.DB.prepare("DELETE FROM stats WHERE metric IN ('msg_seen', 'msg_click') AND k = ?").bind(id),
           ]);
+          nudge(env, ctx);
           return json({ ok: true });
         }
         const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, ' ').trim().slice(0, max) : '');
@@ -625,6 +643,7 @@ async function handleApi(request, env, ctx, url) {
           const r = await env.DB.prepare('UPDATE messages SET title_ar = ?, title_en = ?, body_ar = ?, body_en = ?, link = ?, platform = ?, starts_at = ?, ends_at = ?, active = ? WHERE id = ?')
             .bind(m.titleAr, m.titleEn, m.bodyAr, m.bodyEn, m.link, m.platform, m.startsAt, m.endsAt, m.active, id).run();
           if (!r.meta.changes) throw new HttpError(404, 'not_found');
+          nudge(env, ctx);
           return json({ ok: true, id });
         }
         const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages').first();
@@ -632,6 +651,7 @@ async function handleApi(request, env, ctx, url) {
         const newId = crypto.randomUUID();
         await env.DB.prepare('INSERT INTO messages (id, title_ar, title_en, body_ar, body_en, link, platform, starts_at, ends_at, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
           .bind(newId, m.titleAr, m.titleEn, m.bodyAr, m.bodyEn, m.link, m.platform, m.startsAt, m.endsAt, m.active, now()).run();
+        nudge(env, ctx);
         return json({ ok: true, id: newId }, 201);
       }
 
@@ -866,6 +886,35 @@ async function handlePublic(request, env, ctx, url) {
   }
 
   return notFoundPage(request);
+}
+
+/* One hub for all open apps. Hibernating WebSockets: an idle connection costs nothing, and "ping" is answered without waking the object. */
+export class Live extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  async fetch(request) {
+    const sockets = this.ctx.getWebSockets();
+    if (new URL(request.url).pathname === '/poke') {
+      let sent = 0;
+      for (const ws of sockets) {
+        try { ws.send('{"t":"changed"}'); sent++; } catch {}
+      }
+      return new Response(String(sent));
+    }
+    if (sockets.length >= 20000) return new Response('busy', { status: 503 });
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1]);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  webSocketMessage() {}
+
+  webSocketClose(ws) { try { ws.close(1000, 'bye'); } catch {} }
+
+  webSocketError(ws) { try { ws.close(1011, 'error'); } catch {} }
 }
 
 export default {

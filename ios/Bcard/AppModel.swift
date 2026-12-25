@@ -109,6 +109,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var message: AppMessage?
     private var lastRemote = Date.distantPast
     private var remoteBusy = false
+    private var remoteAgain = false
+    private var poller: Task<Void, Never>?
+    static let pollSeconds: UInt64 = 300
+    private var live: LiveSocket?
+    private var liveBase = ""
+    private var liveWanted = false
+    private var liveDelay = 2
+    private var liveRetry: Task<Void, Never>?
     /// بلا إعدادات من الخادم (وضع العرض واختبار الواجهة الآلي).
     private let remoteOff: Bool
 
@@ -145,16 +153,101 @@ final class AppModel: ObservableObject {
     /// عند عودة التطبيق إلى الواجهة.
     func activated() {
         Task { await checkRemote() }
+        startPolling()
+        liveWanted = true
+        openLive()
+    }
+
+    /// عند مغادرة الواجهة: تُغلق القناة الحيّة ويتوقف الفحص الدوري.
+    func paused() {
+        poller?.cancel()
+        poller = nil
+        liveWanted = false
+        closeLive()
+    }
+
+    /// القناة الحيّة: الخادم يبلّغ التطبيق المفتوح فور تغيّر الرسائل أو الإعدادات في لوحة التحكم.
+    private func openLive() {
+        guard !remoteOff, liveWanted, live == nil else { return }
+        liveRetry?.cancel()
+        liveRetry = nil
+        guard let url = URL(string: "ws" + String(Config.base.dropFirst(4)) + "/api/app/live") else { return }
+        let socket = LiveSocket()
+        live = socket
+        liveBase = Config.base
+        socket.onOpen = { [weak self] in
+            guard let self = self else { return }
+            self.liveDelay = 2
+            // ما فات أثناء الانقطاع يُلتقط عند كل اتصال
+            Task { await self.checkRemote(force: true, register: false) }
+        }
+        socket.onChanged = { [weak self] in
+            Task {
+                // مهلة عشوائية قصيرة حتى لا تسأل كل الأجهزة الخادم في اللحظة نفسها
+                try? await Task.sleep(nanoseconds: UInt64.random(in: 0...1_500_000_000))
+                await self?.checkRemote(force: true, register: false)
+            }
+        }
+        socket.onClose = { [weak self] in
+            guard let self = self else { return }
+            self.live = nil
+            guard self.liveWanted else { return }
+            let delay = self.liveDelay
+            self.liveDelay = min(delay * 2, 60)
+            self.liveRetry = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
+                if Task.isCancelled { return }
+                self?.openLive()
+            }
+        }
+        socket.connect(to: url)
+    }
+
+    private func closeLive() {
+        liveRetry?.cancel()
+        liveRetry = nil
+        live?.close()
+        live = nil
+    }
+
+    /// احتياط للقناة الحيّة: فحص كل خمس دقائق يلتقط الرسائل المجدولة وما قد يفوت اتصالًا متعطلًا.
+    private func startPolling() {
+        guard !remoteOff, poller == nil else { return }
+        poller = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: AppModel.pollSeconds * 1_000_000_000)
+                if Task.isCancelled { return }
+                await self?.checkRemote(force: true, register: false)
+            }
+        }
     }
 
     /// يقرأ إعدادات التطبيق من الخادم: التحديث الإلزامي، عنوان الموقع، والرسائل.
     /// تعذّر الاتصال لا يحجب التطبيق.
-    func checkRemote(force: Bool = false) async {
-        guard !remoteOff, !remoteBusy else { return }
+    func checkRemote(force: Bool = false, register: Bool = true) async {
+        guard !remoteOff else { return }
+        if remoteBusy {
+            // إشارة وصلت أثناء فحص جارٍ: نعيد الفحص بعده حتى لا تضيع
+            if force { remoteAgain = true }
+            return
+        }
         guard force || update != nil || Date().timeIntervalSince(lastRemote) > 600 else { return }
         remoteBusy = true
-        defer { remoteBusy = false }
-        var found = try? await api.appConfig(lang: lang)
+        await readRemote(register: register)
+        remoteBusy = false
+        if remoteAgain {
+            remoteAgain = false
+            await checkRemote(force: true, register: false)
+        }
+        // العنوان تغيّر: القناة الحيّة تنتقل إلى الخادم الجديد
+        if live != nil, liveBase != Config.base {
+            closeLive()
+            openLive()
+        }
+    }
+
+    private func readRemote(register: Bool) async {
+        var found = try? await api.appConfig(lang: lang, register: register)
         if found == nil, Config.base != Config.defaultBase, let original = try? await api.appConfig(lang: lang, base: Config.defaultBase) {
             // العنوان المحفوظ لا يجيب: نعود إلى العنوان المبني في التطبيق
             Config.setBase(Config.defaultBase)
@@ -205,6 +298,9 @@ final class AppModel: ObservableObject {
             return
         }
         Task { await checkRemote(force: true) }
+        startPolling()
+        liveWanted = true
+        openLive()
         guard api.signedIn else {
             phase = .signedOut
             return

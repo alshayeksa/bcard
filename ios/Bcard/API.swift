@@ -194,8 +194,10 @@ final class API {
     func myNames() async throws -> MyNames { MyNames(json: try await call("GET", "/my-names")) }
 
     /// إعدادات التطبيق من الخادم. base: لتجربة عنوان آخر قبل اعتماده.
-    func appConfig(lang: String, base other: String? = nil) async throws -> AppConfig {
-        AppConfig(json: try await call("GET", "/app/config?p=ios&b=\(Config.build)&v=\(Config.version)&l=\(lang)&d=\(Config.deviceId)", nil, base: other))
+    /// register: يُرسل معرّف التثبيت ليُحسب الجهاز في الإحصائيات؛ الفحص الدوري لا يرسله فلا يكتب الخادم شيئًا.
+    func appConfig(lang: String, base other: String? = nil, register: Bool = true) async throws -> AppConfig {
+        let device = register ? "&d=\(Config.deviceId)" : ""
+        return AppConfig(json: try await call("GET", "/app/config?p=ios&b=\(Config.build)&v=\(Config.version)&l=\(lang)\(device)", nil, base: other))
     }
 
     /// type: seen | click

@@ -10,7 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.security.KeyStore
 import java.util.UUID
@@ -159,6 +162,13 @@ class AppModel(context: Context) {
         private set
     private var lastRemote = 0L
     private var remoteBusy = false
+    private var remoteAgain = false
+    private var poller: Job? = null
+    private var live: LiveSocket? = null
+    private var liveBase = ""
+    private var liveWanted = false
+    private var liveDelay = 2_000L
+    private var liveRetry: Job? = null
 
     val l10n: L10n get() = L10n(lang)
 
@@ -167,19 +177,82 @@ class AppModel(context: Context) {
     /** عند عودة التطبيق إلى الواجهة. */
     fun activated() {
         scope.launch { checkRemote(false) }
+        liveWanted = true
+        openLive()
+        if (poller?.isActive == true) return
+        // احتياط للقناة الحيّة: فحص كل خمس دقائق يلتقط الرسائل المجدولة وما قد يفوت اتصالًا متعطلًا
+        poller = scope.launch {
+            while (isActive) {
+                delay(POLL_MS)
+                checkRemote(force = true, register = false)
+            }
+        }
+    }
+
+    /** عند مغادرة الواجهة: تُغلق القناة الحيّة ويتوقف الفحص الدوري. */
+    fun paused() {
+        poller?.cancel()
+        poller = null
+        liveWanted = false
+        closeLive()
+    }
+
+    /** القناة الحيّة: الخادم يبلّغ التطبيق المفتوح فور تغيّر الرسائل أو الإعدادات في لوحة التحكم. */
+    private fun openLive() {
+        if (!liveWanted || live != null) return
+        liveRetry?.cancel()
+        liveRetry = null
+        val socket = LiveSocket()
+        live = socket
+        liveBase = Config.BASE
+        socket.onOpen = {
+            liveDelay = 2_000L
+            // ما فات أثناء الانقطاع يُلتقط عند كل اتصال
+            scope.launch { checkRemote(force = true, register = false) }
+        }
+        socket.onChanged = {
+            scope.launch {
+                // مهلة عشوائية قصيرة حتى لا تسأل كل الأجهزة الخادم في اللحظة نفسها
+                delay((0L..1_500L).random())
+                checkRemote(force = true, register = false)
+            }
+        }
+        socket.onClose = {
+            live = null
+            if (liveWanted) {
+                val wait = liveDelay
+                liveDelay = minOf(wait * 2, 60_000L)
+                liveRetry = scope.launch {
+                    delay(wait)
+                    openLive()
+                }
+            }
+        }
+        socket.connect("ws" + Config.BASE.removePrefix("http") + "/api/app/live")
+    }
+
+    private fun closeLive() {
+        liveRetry?.cancel()
+        liveRetry = null
+        live?.close()
+        live = null
     }
 
     /**
      * يقرأ إعدادات التطبيق من الخادم: التحديث الإلزامي، عنوان الموقع، والرسائل.
      * تعذّر الاتصال لا يحجب التطبيق.
      */
-    private suspend fun checkRemote(force: Boolean) {
-        if (remoteBusy) return
+    private suspend fun checkRemote(force: Boolean, register: Boolean = true) {
+        if (remoteBusy) {
+            // إشارة وصلت أثناء فحص جارٍ: نعيد الفحص بعده حتى لا تضيع
+            if (force) remoteAgain = true
+            return
+        }
         val now = System.currentTimeMillis()
         if (!force && update == null && now - lastRemote < 600_000) return
         remoteBusy = true
         try {
-            var found = runCatching { api.appConfig(lang) }.getOrNull()
+            var found = runCatching { api.appConfig(lang, register = register) }.getOrNull()
             if (found == null && Config.BASE != Config.DEFAULT_BASE) {
                 // العنوان المحفوظ لا يجيب: نعود إلى العنوان المبني في التطبيق
                 found = runCatching { api.appConfig(lang, Config.DEFAULT_BASE) }.getOrNull()
@@ -199,6 +272,15 @@ class AppModel(context: Context) {
             apply(config)
         } finally {
             remoteBusy = false
+            // العنوان تغيّر: القناة الحيّة تنتقل إلى الخادم الجديد
+            if (live != null && liveBase != Config.BASE) {
+                closeLive()
+                openLive()
+            }
+            if (remoteAgain) {
+                remoteAgain = false
+                scope.launch { checkRemote(force = true, register = false) }
+            }
         }
     }
 
@@ -329,5 +411,9 @@ class AppModel(context: Context) {
 
     suspend fun renameUser(name: String) {
         user = api.updateMe(name = name)
+    }
+
+    private companion object {
+        const val POLL_MS = 300_000L
     }
 }

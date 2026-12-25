@@ -68,6 +68,11 @@ class MainActivity : ComponentActivity() {
         shared?.activated()
     }
 
+    override fun onStop() {
+        shared?.paused()
+        super.onStop()
+    }
+
     private companion object {
         var shared: AppModel? = null
     }

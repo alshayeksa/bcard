@@ -17,7 +17,7 @@ struct BcardApp: App {
                 .presented(model)
                 .task { model.start() }
                 .onChange(of: scenePhase) { phase in
-                    if phase == .active { model.activated() }
+                    if phase == .active { model.activated() } else if phase == .background { model.paused() }
                 }
         }
     }

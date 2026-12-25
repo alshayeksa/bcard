@@ -169,8 +169,11 @@ class Api(private val store: SessionStore, private val fixedBase: String? = null
     suspend fun image(path: String): ByteArray = bytes(base + path)
 
     /** إعدادات التطبيق من الخادم. other: لتجربة عنوان آخر قبل اعتماده. */
-    suspend fun appConfig(lang: String, other: String? = null): AppConfig =
-        AppConfig.fromJson(call("GET", "/app/config?p=android&b=${Config.build}&v=${enc(Config.versionName)}&l=$lang&d=${enc(Config.deviceId)}", null, other))
+    /** register: يُرسل معرّف التثبيت ليُحسب الجهاز في الإحصائيات؛ الفحص الدوري لا يرسله فلا يكتب الخادم شيئًا. */
+    suspend fun appConfig(lang: String, other: String? = null, register: Boolean = true): AppConfig {
+        val device = if (register) "&d=${enc(Config.deviceId)}" else ""
+        return AppConfig.fromJson(call("GET", "/app/config?p=android&b=${Config.build}&v=${enc(Config.versionName)}&l=$lang$device", null, other))
+    }
 
     /** type: seen | click */
     suspend fun messageEvent(id: String, type: String) {
