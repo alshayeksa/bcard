@@ -770,7 +770,14 @@ async function handleApi(request, env, ctx, url) {
         // the claim is atomic: two presses send once
         const claim = await env.DB.prepare('UPDATE messages SET pushed_at = ?, push_sent = 0, push_failed = 0 WHERE id = ? AND pushed_at = 0').bind(t, id).run();
         if (!claim.meta.changes) throw new HttpError(409, 'push_done');
-        await liveHub(env).fetch('https://live/push', { method: 'POST', body: JSON.stringify({ id }) });
+        try {
+          const queued = await liveHub(env).fetch('https://live/push', { method: 'POST', body: JSON.stringify({ id }) });
+          if (!queued.ok) throw new Error('hub ' + queued.status);
+        } catch (e) {
+          // nothing was sent: release the claim so the admin can press again
+          await env.DB.prepare('UPDATE messages SET pushed_at = 0 WHERE id = ?').bind(id).run();
+          throw e;
+        }
         return json({ ok: true });
       }
 

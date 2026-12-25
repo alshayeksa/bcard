@@ -386,6 +386,7 @@ final class AppModel: ObservableObject {
         startPolling()
         liveWanted = true
         openLive()
+        refreshPush()
         guard api.signedIn else {
             phase = .signedOut
             return
