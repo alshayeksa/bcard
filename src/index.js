@@ -362,6 +362,40 @@ async function pushBatch(env, id, cursor) {
   return { done: rows.length < PUSH_BATCH, cursor: rows[rows.length - 1].rid };
 }
 
+const pushWanted = (env, platform) => { const ready = pushReady(env); return ['ios', 'android'].some((p) => (platform === 'all' || platform === p) && ready[p]); };
+
+/* The claim is atomic: a message is sent as a notification once, whoever asks. */
+async function claimPush(env, id, t) {
+  const claim = await env.DB.prepare('UPDATE messages SET pushed_at = ?, push_sent = 0, push_failed = 0 WHERE id = ? AND pushed_at = 0').bind(t, id).run();
+  return !!claim.meta.changes;
+}
+
+/* Claims the message and queues its job at the hub. False if it was already sent. */
+async function startPush(env, id, t) {
+  if (!(await claimPush(env, id, t))) return false;
+  try {
+    const queued = await liveHub(env).fetch('https://live/push', { method: 'POST', body: JSON.stringify({ id }) });
+    if (!queued.ok) throw new Error('hub ' + queued.status);
+  } catch (e) {
+    // nothing was sent: release the claim so it can be sent again
+    await env.DB.prepare('UPDATE messages SET pushed_at = 0 WHERE id = ?').bind(id).run();
+    throw e;
+  }
+  return true;
+}
+
+/* Scheduled messages whose time has come and that were not sent yet. Only scheduled ones: a message without a start
+   time is sent when it is published, never later by itself. */
+async function duePushes(env, t) {
+  const rows = (await env.DB.prepare('SELECT id, platform FROM messages WHERE active = 1 AND pushed_at = 0 AND starts_at > 0 AND starts_at <= ? AND (ends_at = 0 OR ends_at > ?) LIMIT 20').bind(t, t).all()).results;
+  return rows.filter((m) => pushWanted(env, m.platform));
+}
+
+/* Asks the hub to wake at the next scheduled message. */
+function planPush(env, ctx) {
+  ctx.waitUntil(liveHub(env).fetch('https://live/plan', { method: 'POST' }).catch((e) => console.error('plan', e && e.message)));
+}
+
 const liveHub = (env) => env.LIVE.get(env.LIVE.idFromName('all'));
 
 /* Tells every open app that settings or messages changed. A failure here never fails the save. */
@@ -767,17 +801,7 @@ async function handleApi(request, env, ctx, url) {
         const ready = pushReady(env);
         const wants = (p) => (m.platform === 'all' || m.platform === p) && ready[p];
         if (!wants('ios') && !wants('android')) throw new HttpError(409, 'push_unconfigured');
-        // the claim is atomic: two presses send once
-        const claim = await env.DB.prepare('UPDATE messages SET pushed_at = ?, push_sent = 0, push_failed = 0 WHERE id = ? AND pushed_at = 0').bind(t, id).run();
-        if (!claim.meta.changes) throw new HttpError(409, 'push_done');
-        try {
-          const queued = await liveHub(env).fetch('https://live/push', { method: 'POST', body: JSON.stringify({ id }) });
-          if (!queued.ok) throw new Error('hub ' + queued.status);
-        } catch (e) {
-          // nothing was sent: release the claim so the admin can press again
-          await env.DB.prepare('UPDATE messages SET pushed_at = 0 WHERE id = ?').bind(id).run();
-          throw e;
-        }
+        if (!(await startPush(env, id, t))) throw new HttpError(409, 'push_done');
         return json({ ok: true });
       }
 
@@ -790,6 +814,7 @@ async function handleApi(request, env, ctx, url) {
             env.DB.prepare("DELETE FROM stats WHERE metric IN ('msg_seen', 'msg_click') AND k = ?").bind(id),
           ]);
           nudge(env, ctx);
+          planPush(env, ctx);
           return json({ ok: true });
         }
         const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, ' ').trim().slice(0, max) : '');
@@ -810,6 +835,7 @@ async function handleApi(request, env, ctx, url) {
             .bind(m.titleAr, m.titleEn, m.bodyAr, m.bodyEn, m.link, m.platform, m.startsAt, m.endsAt, m.active, id).run();
           if (!r.meta.changes) throw new HttpError(404, 'not_found');
           nudge(env, ctx);
+          planPush(env, ctx);
           return json({ ok: true, id });
         }
         const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages').first();
@@ -818,7 +844,15 @@ async function handleApi(request, env, ctx, url) {
         await env.DB.prepare('INSERT INTO messages (id, title_ar, title_en, body_ar, body_en, link, platform, starts_at, ends_at, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
           .bind(newId, m.titleAr, m.titleEn, m.bodyAr, m.bodyEn, m.link, m.platform, m.startsAt, m.endsAt, m.active, now()).run();
         nudge(env, ctx);
-        return json({ ok: true, id: newId }, 201);
+        // A message is one thing: it shows inside the app and reaches closed apps as a notification, once.
+        // Live now: sent at once. Scheduled: the hub sends it when its time comes.
+        let pushed = false;
+        const t = now();
+        if (m.active && m.startsAt <= t && (!m.endsAt || m.endsAt > t) && pushWanted(env, m.platform)) {
+          try { pushed = await startPush(env, newId, t); } catch (e) { console.error('push', e && e.message); }
+        }
+        planPush(env, ctx);
+        return json({ ok: true, id: newId, pushed }, 201);
       }
 
       const slug = typeof b.slug === 'string' ? b.slug.trim().toLowerCase() : '';
@@ -1076,6 +1110,10 @@ export class Live extends DurableObject {
       await this.ctx.storage.setAlarm(Date.now());
       return new Response('queued');
     }
+    if (new URL(request.url).pathname === '/plan') {
+      await this.plan();
+      return new Response('planned');
+    }
     if (sockets.length >= 20000) return new Response('busy', { status: 503 });
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
@@ -1083,7 +1121,25 @@ export class Live extends DurableObject {
   }
 
   /* Notification jobs: one small batch per run, then the alarm is set again until every job is finished. */
+  /* Sets the alarm: at once while work is waiting, otherwise at the start of the next scheduled message. */
+  async plan() {
+    const t = now();
+    const waiting = (await this.ctx.storage.list({ prefix: 'job:', limit: 1 })).size || (await duePushes(this.env, t)).length;
+    if (waiting) return this.ctx.storage.setAlarm(Date.now() + 250);
+    const next = await this.env.DB.prepare('SELECT MIN(starts_at) AS s FROM messages WHERE active = 1 AND pushed_at = 0 AND starts_at > ?').bind(t).first();
+    if (next && next.s) await this.ctx.storage.setAlarm(next.s * 1000 + 500);
+    else await this.ctx.storage.deleteAlarm();
+  }
+
   async alarm() {
+    try {
+      const t = now();
+      for (const m of await duePushes(this.env, t)) {
+        if (await claimPush(this.env, m.id, t)) await this.ctx.storage.put('job:' + m.id, 0);
+      }
+    } catch (e) {
+      console.error('due', e && e.message);
+    }
     const jobs = await this.ctx.storage.list({ prefix: 'job:', limit: 1 });
     for (const [key, cursor] of jobs) {
       let next = { done: true, cursor };
@@ -1095,7 +1151,7 @@ export class Live extends DurableObject {
       if (next.done) await this.ctx.storage.delete(key);
       else await this.ctx.storage.put(key, next.cursor);
     }
-    if ((await this.ctx.storage.list({ prefix: 'job:', limit: 1 })).size) await this.ctx.storage.setAlarm(Date.now() + 250);
+    await this.plan();
   }
 
   webSocketMessage() {}

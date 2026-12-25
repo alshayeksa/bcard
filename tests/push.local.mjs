@@ -88,11 +88,11 @@ ok(r.json.push.ios.devices === 4 && r.json.push.android.devices === 2, 'admin se
 
 r = await admin('POST', '/api/admin/message', { titleAr: 'عرض خاص', titleEn: 'Offer', bodyAr: 'خصم على الأسماء المميزة', bodyEn: 'Discount on premium names', link: 'https://bcard.alshaye.ai/' });
 const id = r.json.id;
-ok(apns.length === 0 && fcm.length === 0, 'publishing a message sends no notification by itself');
+ok(r.status === 201 && r.json.pushed === true, 'publishing a message sends its notification', JSON.stringify(r.json));
 r = await user('POST', '/api/admin/push', { id }); ok(r.status === 403, 'an ordinary user cannot send notifications');
 r = await admin('POST', '/api/admin/push', { id: '00000000-0000-4000-8000-000000000000' }); ok(r.status === 404, 'unknown message');
 const [one, two] = await Promise.all([admin('POST', '/api/admin/push', { id }), admin('POST', '/api/admin/push', { id })]);
-ok([one.status, two.status].sort().join() === '200,409', 'two presses at once send once', one.status + ',' + two.status);
+ok([one.status, two.status].join() === '409,409', 'pressing send on a published message sends nothing more', one.status + ',' + two.status);
 for (let i = 0; i < 40 && apns.length + fcm.length < 6; i++) await wait(250);
 await wait(800);
 ok(apns.length === 4 && fcm.length === 2, 'every opted-in device is sent to exactly once', `${apns.length} apns, ${fcm.length} fcm`);
@@ -114,10 +114,20 @@ ok(apns.length + fcm.length === sentBefore, 'editing a sent message sends nothin
 
 // a paused or scheduled message is not sent; a platform-only message reaches that platform only
 r = await admin('POST', '/api/admin/message', { titleAr: 'لاحقًا', bodyAr: 'نص', startsAt: Math.floor(Date.now() / 1000) + 3600 }); const later = r.json.id;
+ok(r.json.pushed === false, 'a scheduled message is not sent when it is saved');
 r = await admin('POST', '/api/admin/push', { id: later }); ok(r.status === 409 && r.json.error === 'push_not_live', 'a scheduled message is not sent before its time');
-r = await admin('POST', '/api/admin/message', { titleAr: 'أندرويد فقط', bodyAr: 'نص', platform: 'android' }); const andOnly = r.json.id;
+// a message scheduled a few seconds ahead is sent by itself when its time comes, once
+const s0 = apns.length + fcm.length;
+r = await admin('POST', '/api/admin/message', { titleAr: 'بعد قليل', bodyAr: 'نص', startsAt: Math.floor(Date.now() / 1000) + 4 }); const soon = r.json.id;
+await wait(2000); ok(apns.length + fcm.length === s0, 'nothing is sent before the start time');
+for (let i = 0; i < 40 && apns.length + fcm.length < s0 + 4; i++) await wait(250);
+await wait(1500);
+ok(apns.length + fcm.length === s0 + 4 && apns.slice(-10).some((x) => x.body.mid === soon), 'a scheduled message is sent by itself at its start time, once', String(apns.length + fcm.length - s0));
+r = await admin('POST', '/api/admin/message', { id: soon, titleAr: 'بعد قليل', bodyAr: 'نص', active: false }); await admin('POST', '/api/admin/message', { id: soon, titleAr: 'بعد قليل', bodyAr: 'نص', active: true }); await wait(1500);
+ok(apns.length + fcm.length === s0 + 4, 'pausing and resuming a sent message sends nothing');
 const a0 = apns.length, f0 = fcm.length;
-r = await admin('POST', '/api/admin/push', { id: andOnly }); ok(r.status === 200, 'admin sends an Android-only message');
+r = await admin('POST', '/api/admin/message', { titleAr: 'أندرويد فقط', bodyAr: 'نص', platform: 'android' }); const andOnly = r.json.id;
+ok(r.json.pushed === true, 'an Android-only message is sent when published');
 for (let i = 0; i < 20 && fcm.length === f0; i++) await wait(250);
 await wait(800);
 ok(apns.length === a0 && fcm.length === f0 + 1, 'an Android-only message reaches Android only', `${apns.length - a0} apns, ${fcm.length - f0} fcm`);
@@ -126,15 +136,14 @@ ok(apns.length === a0 && fcm.length === f0 + 1, 'an Android-only message reaches
 const many = 75; const rows = [];
 for (let i = 100; i < 100 + many; i++) rows.push(`('${dev(i)}','ios','${hex('ee', i)}',0,'ar',1)`);
 for (let i = 0; i < rows.length; i += 15) sql(`INSERT INTO push_tokens (device, platform, token, sandbox, lang, updated_at) VALUES ${rows.slice(i, i + 15).join(',')}`);
-r = await admin('POST', '/api/admin/message', { titleAr: 'للجميع', bodyAr: 'نص', platform: 'ios' }); const big = r.json.id;
 const a3 = apns.length;
-await admin('POST', '/api/admin/push', { id: big });
+r = await admin('POST', '/api/admin/message', { titleAr: 'للجميع', bodyAr: 'نص', platform: 'ios' }); const big = r.json.id;
 for (let i = 0; i < 60 && apns.length - a3 < many + 3; i++) await wait(250);
 await wait(1000);
 const got = apns.slice(a3).map((x) => x.token);
 ok(got.length === many + 3 && new Set(got).size === got.length, 'a send larger than one batch reaches every device once', `${got.length} sent, ${new Set(got).size} distinct`);
 
-for (const x of [id, later, andOnly, big]) await admin('POST', '/api/admin/message', { id: x, remove: true });
+for (const x of [id, later, soon, andOnly, big]) await admin('POST', '/api/admin/message', { id: x, remove: true });
 sql(`DELETE FROM push_tokens`);
 for (const c of [user, admin]) await c('DELETE', '/api/me', { password: pw });
 stub.close();

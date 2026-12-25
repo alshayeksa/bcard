@@ -20,8 +20,9 @@ const S = {
     'msg.send': 'نشر الرسالة', 'msg.update': 'حفظ التعديل', 'msg.cancel': 'إلغاء', 'msg.list': 'الرسائل', 'msg.none': 'لا توجد رسائل بعد.',
     'msg.live': 'تظهر الآن', 'msg.paused': 'متوقفة', 'msg.scheduled': 'مجدولة', 'msg.ended': 'انتهت', 'msg.seen': 'شاهدها', 'msg.clicks': 'ضغط الرابط',
     'msg.pause': 'إيقاف', 'msg.resume': 'تشغيل', 'msg.del': 'حذف', 'msg.delAsk': 'حذف هذه الرسالة؟', 'msg.delBody': 'ستختفي من التطبيقات وتُحذف أرقامها.', 'msg.oneLang': 'لغة واحدة تكفي؛ تظهر لمن لغته الأخرى أيضًا.',
-    'msg.note': 'الرسالة تظهر داخل التطبيق فور نشرها إن كان مفتوحًا، أو عند فتحه. لتصل والتطبيق مغلق أرسلها كإشعار من قائمة الرسائل.',
-    'msg.pushToo': 'وأرسلها كإشعار يصل والتطبيق مغلق', 'msg.pushLater': 'نُشرت الرسالة، لكنها مجدولة لوقت لاحق فلم تُرسل كإشعار. أرسلها من القائمة حين تظهر.', 'msg.pushNone': 'نُشرت الرسالة، لكن مفاتيح الإرسال غير مضبوطة للمنصة المختارة فلم تُرسل كإشعار.',
+    'msg.note': 'الرسالة تظهر داخل التطبيق وتصل كإشعار إلى من فعّل الإشعارات. الإشعار يُرسل مرة واحدة عند النشر أو عند وقت البدء، والتعديل لا يعيد إرساله.',
+    'msg.pubAsk': 'نشر الرسالة وإرسال إشعارها؟', 'msg.pubNow': 'تظهر داخل التطبيق وتصل كإشعار إلى من فعّل الإشعارات ({n} جهازًا) حتى والتطبيق مغلق. الإشعار لا يمكن التراجع عنه.',
+    'msg.pubLater': 'تُنشر عند وقت البدء، وحينها يُرسل إشعارها إلى من فعّل الإشعارات. يمكنك تعديلها أو حذفها قبل ذلك.', 'msg.pubOk': 'نشر وإرسال', 'msg.pubSent': 'نُشرت الرسالة وبدأ إرسال إشعارها', 'msg.pubScheduled': 'حُفظت الرسالة، وسيُرسل إشعارها عند وقت البدء',
     'msg.push': 'إرسال كإشعار', 'msg.pushAsk': 'إرسال هذه الرسالة كإشعار؟', 'msg.pushBody': 'تصل إلى كل من فعّل الإشعارات ({n} جهازًا) حتى والتطبيق مغلق. لا يمكن التراجع، ولا تُرسل الرسالة نفسها مرتين.',
     'msg.pushStarted': 'بدأ إرسال الإشعار', 'msg.pushed': 'أُرسلت كإشعار', 'msg.pushSent': 'قُبل', 'msg.pushFailed': 'تعذّر',
     'msg.pushDevices': 'الأجهزة التي فعّلتها', 'msg.pushReady': 'جاهز', 'msg.pushNotReady': 'مفاتيح الإرسال غير مضبوطة', 'msg.pushTitle': 'الإشعارات',
@@ -50,8 +51,9 @@ const S = {
     'msg.send': 'Publish message', 'msg.update': 'Save changes', 'msg.cancel': 'Cancel', 'msg.list': 'Messages', 'msg.none': 'No messages yet.',
     'msg.live': 'Showing now', 'msg.paused': 'Paused', 'msg.scheduled': 'Scheduled', 'msg.ended': 'Ended', 'msg.seen': 'Seen', 'msg.clicks': 'Link taps',
     'msg.pause': 'Pause', 'msg.resume': 'Resume', 'msg.del': 'Delete', 'msg.delAsk': 'Delete this message?', 'msg.delBody': 'It disappears from the apps and its numbers are removed.', 'msg.oneLang': 'One language is enough; it is shown to the other language too.',
-    'msg.note': 'The message appears inside the app at once if it is open, or when it opens. To reach closed apps, send it as a notification from the list.',
-    'msg.pushToo': 'Also send it as a notification that reaches closed apps', 'msg.pushLater': 'The message is published, but it is scheduled for later so no notification was sent. Send it from the list once it is showing.', 'msg.pushNone': 'The message is published, but notification keys are not set for the chosen platform, so no notification was sent.',
+    'msg.note': 'The message shows inside the app and reaches everyone who turned notifications on. The notification is sent once, when published or at the start time; editing does not send it again.',
+    'msg.pubAsk': 'Publish the message and send its notification?', 'msg.pubNow': 'It shows inside the app and reaches everyone who turned notifications on ({n} devices), even with the app closed. A notification cannot be taken back.',
+    'msg.pubLater': 'It is published at its start time, and its notification is sent then. You can edit or delete it before that.', 'msg.pubOk': 'Publish and send', 'msg.pubSent': 'Published, sending its notification', 'msg.pubScheduled': 'Saved. Its notification is sent at the start time',
     'msg.push': 'Send as notification', 'msg.pushAsk': 'Send this message as a notification?', 'msg.pushBody': 'It reaches everyone who turned notifications on ({n} devices), even with the app closed. This cannot be undone, and a message is never sent twice.',
     'msg.pushStarted': 'Sending the notification', 'msg.pushed': 'Sent as notification', 'msg.pushSent': 'accepted', 'msg.pushFailed': 'failed',
     'msg.pushDevices': 'Notifications on', 'msg.pushReady': 'ready', 'msg.pushNotReady': 'sending keys are not set', 'msg.pushTitle': 'Notifications',
@@ -166,7 +168,6 @@ async function messagesPage(ctx) {
           <label class="field"><span class="label">${esc(a('msg.start'))}</span><input class="input" name="startsAt" type="datetime-local" dir="ltr" value="${toLocal(v.startsAt)}"></label>
           <label class="field"><span class="label">${esc(a('msg.end'))}</span><input class="input" name="endsAt" type="datetime-local" dir="ltr" value="${toLocal(v.endsAt)}"></label>
         </div>
-        ${!cur && (push.ios.ready || push.android.ready) ? `<label class="adm-check"><input type="checkbox" name="pushToo"><span>${esc(a('msg.pushToo'))}</span></label>` : ''}
         <div class="up-actions"><button type="submit" class="btn btn-primary">${esc(a(cur ? 'msg.update' : 'msg.send'))}</button>${cur ? `<button type="button" class="btn btn-ghost" data-x="cancel">${esc(a('msg.cancel'))}</button>` : ''}</div>
         <p class="hint">${esc(a('msg.note'))}</p>
       </form></section>
@@ -176,25 +177,19 @@ async function messagesPage(ctx) {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target).entries());
     try {
-      const pushToo = !cur && !!f.pushToo;
       const startsAt = fromLocal(f.startsAt);
       const draft = { platform: f.platform };
-      // asked before anything is saved: a notification cannot be taken back
-      if (pushToo && canPush(draft) && !(startsAt * 1000 > Date.now())
-        && !(await ctx.confirmDialog({ title: a('msg.pushAsk'), body: a('msg.pushBody').replace('{n}', num(reach(draft))), ok: a('msg.push') }))) return;
+      const later = startsAt * 1000 > Date.now();
+      // a new message is also a notification. Asked before anything is saved: a notification cannot be taken back
+      const notifies = !cur && canPush(draft);
+      if (notifies && !(await ctx.confirmDialog({ title: a('msg.pubAsk'), body: later ? a('msg.pubLater') : a('msg.pubNow').replace('{n}', num(reach(draft))), ok: a('msg.pubOk') }))) return;
       const saved = await ctx.api('POST', '/admin/message', { id: cur ? cur.id : undefined, titleAr: f.titleAr, titleEn: f.titleEn, bodyAr: f.bodyAr, bodyEn: f.bodyEn, link: f.link.trim(), platform: f.platform, startsAt: fromLocal(f.startsAt), endsAt: fromLocal(f.endsAt), active: cur ? cur.active : true });
       editingId = '';
-      if (!pushToo) ctx.toast(a('saved'));
-      else if (startsAt * 1000 > Date.now()) ctx.toast(a('msg.pushLater'), true);
-      else if (!canPush(draft)) ctx.toast(a('msg.pushNone'), true);
-      else {
-        // the message is saved either way; a failure here leaves the button in the list
-        try {
-          await ctx.api('POST', '/admin/push', { id: saved.id });
-          ctx.toast(a('msg.pushStarted'));
-          setTimeout(() => { if (location.hash === '#admin/messages') ctx.rerender(); }, 4000);
-        } catch (ex) { ctx.toast(ctx.errText(ex), true); }
-      }
+      if (saved && saved.pushed) {
+        ctx.toast(a('msg.pubSent'));
+        // the numbers arrive as the batches finish
+        setTimeout(() => { if (location.hash === '#admin/messages') ctx.rerender(); }, 4000);
+      } else ctx.toast(a(notifies && later ? 'msg.pubScheduled' : 'saved'));
       ctx.rerender();
     } catch (ex) { ctx.toast(ctx.errText(ex), true); }
   });
