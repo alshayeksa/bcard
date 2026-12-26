@@ -1076,7 +1076,9 @@ async function handlePublic(request, env, ctx, url) {
     }
     const vcf = buildVCard(data, lang, `${url.origin}/${slug}`, photo);
     if (request.method === 'GET') ctx.waitUntil(env.DB.batch([env.DB.prepare('UPDATE cards SET saves = saves + 1 WHERE id = ?').bind(row.id), bump(env, 'saves')]));
-    return new Response(vcf, { headers: secure({ 'content-type': 'text/vcard; charset=utf-8', 'content-disposition': `attachment; filename="${slug}.vcf"`, 'cache-control': 'no-store' }) });
+    // سفاري على الآيفون يعرض بطاقة «جهة اتصال جديدة» فقط إذا جاء الملف inline؛ مع attachment ينزّله إلى الملفات ولا يحفظه.
+    const apple = /iPhone|iPad|iPod/.test(request.headers.get('user-agent') || '');
+    return new Response(vcf, { headers: secure({ 'content-type': 'text/vcard; charset=utf-8', 'content-disposition': `${apple ? 'inline' : 'attachment'}; filename="${slug}.vcf"`, 'cache-control': 'no-store' }) });
   }
 
   if (parts[1] === 'qr.svg') {
