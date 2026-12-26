@@ -4,6 +4,8 @@
 @font-face { font-family: Tj; src: url(Tajawal-Bold.ttf); font-weight: 700; }
 @font-face { font-family: Tj; src: url(Tajawal-Medium.ttf); font-weight: 500; }
 html, body { margin: 0; width: 1290px; height: 2796px; overflow: hidden; }
+html.play, html.play body { height: 2292px; }
+html.play .cap { top: 110px; } html.play .phone { top: 520px; border-radius: 70px 70px 0 0; } html.play .phone img { border-radius: 56px 56px 0 0; }
 body { font-family: Tj, sans-serif; background: linear-gradient(160deg, #0A5C4C 0%, #0F7A66 48%, #14A085 100%); position: relative; }
 body::before { content: ""; position: absolute; width: 1500px; height: 1500px; border-radius: 50%; background: rgba(255,255,255,.07); top: -620px; inset-inline-start: -520px; }
 body::after { content: ""; position: absolute; width: 900px; height: 900px; border-radius: 50%; background: rgba(232,180,76,.10); bottom: -300px; inset-inline-end: -300px; }
@@ -19,6 +21,7 @@ body::after { content: ""; position: absolute; width: 900px; height: 900px; bord
 <div class="phone"><img id="i"></div>
 <script>
 const q = new URLSearchParams(location.search);
+if (q.get('play')) document.documentElement.className = 'play';
 document.documentElement.dir = q.get('dir') || 'rtl'; document.documentElement.lang = q.get('dir') === 'ltr' ? 'en' : 'ar';
 t.textContent = q.get('t'); s.textContent = q.get('s'); i.src = q.get('img');
 </script>

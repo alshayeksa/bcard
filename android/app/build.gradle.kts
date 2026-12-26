@@ -54,6 +54,9 @@ android {
         }
     }
 
+    // MainActivity من ComponentActivity لا FragmentActivity؛ مكتبة fragment القديمة تأتي مع خدمات Google ولا نستخدمها.
+    lint { disable += "InvalidFragmentVersionForActivityResult" }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

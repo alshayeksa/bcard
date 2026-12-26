@@ -1,5 +1,6 @@
 package ai.alshaye.bcard.ui
 
+import androidx.compose.material.icons.rounded.Lock
 import ai.alshaye.bcard.ApiException
 import ai.alshaye.bcard.Bi
 import ai.alshaye.bcard.CardData
@@ -315,7 +316,7 @@ fun EditorScreen(cardId: String) {
                 val problem = slugError ?: c?.takeIf { !it.ok && it.reason in setOf("slug_taken", "slug_invalid") }?.reason
                 Field(
                     slug, { slug = CardRules.slugInput(it) }, L("ed.slug"), ltr = true, keyboard = KeyboardType.Ascii, ime = ImeAction.Done,
-                    prefix = Config.HOST + "/", error = problem?.let { L.error(it) }, hint = L("ed.slugHint"),
+                    prefix = Config.HOST + "/", error = problem?.let { L.error(it) }, hint = L("ed.slugHintApp"),
                 )
                 if (checking) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -425,15 +426,16 @@ private fun ImageSlot(title: String, hint: String, path: String, round: Boolean,
 @Composable
 private fun PremiumBox(check: SlugCheck, onUse: (String) -> Unit, onRequest: () -> Unit) {
     val L = LocalL10n.current
-    val blocked = check.reason == "slug_blocked"
+    // لا سعر ولا طلب شراء داخل التطبيق (قواعد المتاجر): الرابط المميز يظهر محجوزًا فقط
+    val blocked = true
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.GoldSoft).border(1.dp, Palette.Gold.copy(alpha = 0.35f), RoundedCornerShape(16.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Star, null, Modifier.size(18.dp), tint = Palette.Gold)
+            Icon(Icons.Rounded.Lock, null, Modifier.size(18.dp), tint = Palette.Gold)
             Spacer(Modifier.width(8.dp))
-            Text(L(if (blocked) "pr.blocked" else "pr.premium"), style = MaterialTheme.typography.titleSmall, color = Palette.Gold)
+            Text(L(if (check.reason == "slug_blocked") "pr.blocked" else "pr.reserved"), style = MaterialTheme.typography.titleSmall, color = Palette.Gold)
         }
         if (!blocked) {
             Text(

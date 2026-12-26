@@ -31,7 +31,7 @@ class L10n(val lang: String) {
     operator fun invoke(key: String): String = L10N_TABLE[key]?.get(index) ?: key
 
     /** رسالة خطأ الخادم برمزه، أو رسالة عامة للرموز غير المعروفة. */
-    fun error(code: String): String = L10N_TABLE["e.$code"]?.get(index) ?: invoke("e.server_error")
+    fun error(code: String): String = if (code == "slug_premium") invoke("pr.reserved") else L10N_TABLE["e.$code"]?.get(index) ?: invoke("e.server_error")
 }
 
 val LocalL10n = staticCompositionLocalOf { L10n("ar") }

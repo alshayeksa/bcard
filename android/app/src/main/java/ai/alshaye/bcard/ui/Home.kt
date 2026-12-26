@@ -156,7 +156,14 @@ fun AuthScreen() {
             Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { signup = !signup; error = null }.padding(horizontal = 14.dp, vertical = 12.dp),
             style = MaterialTheme.typography.labelLarge, color = Palette.Emerald,
         )
-        Text(L("auth.terms") + " " + Config.HOST, Modifier.padding(top = 6.dp, bottom = 24.dp), style = MaterialTheme.typography.bodySmall, color = Palette.Muted, textAlign = TextAlign.Center)
+        Text(L("auth.terms") + " " + Config.HOST, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = Palette.Muted, textAlign = TextAlign.Center)
+        val linkContext = androidx.compose.ui.platform.LocalContext.current
+        Text(L("auth.agree"), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Palette.Muted, textAlign = TextAlign.Center)
+        Row(Modifier.padding(bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(L("set.terms"), Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { Actions.open(linkContext, Config.BASE + "/terms") }.padding(horizontal = 6.dp, vertical = 10.dp), style = MaterialTheme.typography.labelMedium, color = Palette.Emerald)
+            Text(L("auth.and"), style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+            Text(L("set.privacy"), Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { Actions.open(linkContext, Config.BASE + "/privacy") }.padding(horizontal = 6.dp, vertical = 10.dp), style = MaterialTheme.typography.labelMedium, color = Palette.Emerald)
+        }
     }
 }
 

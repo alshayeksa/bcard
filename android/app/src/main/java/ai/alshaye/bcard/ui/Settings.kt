@@ -1,5 +1,6 @@
 package ai.alshaye.bcard.ui
 
+import androidx.compose.material.icons.rounded.Info
 import ai.alshaye.bcard.Actions
 import ai.alshaye.bcard.ApiException
 import ai.alshaye.bcard.Config
@@ -76,7 +77,6 @@ fun SettingsTab() {
     var names by remember { mutableStateOf<MyNames?>(null) }
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1.0" }
 
-    LaunchedEffect(Unit) { names = runCatching { model.api.myNames() }.getOrNull() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(L("tab.settings"), Modifier.padding(top = 18.dp), style = MaterialTheme.typography.headlineSmall, color = Palette.Ink)
@@ -126,6 +126,18 @@ fun SettingsTab() {
         Section(L("set.about")) {
             SettingRow(Icons.Rounded.Language, L("set.website"), Config.HOST, ltr = true, trailing = Icons.AutoMirrored.Rounded.OpenInNew) {
                 if (!Actions.open(context, Config.BASE)) model.fail(L("card.noApp"))
+            }
+            HorizontalDivider(color = Palette.Line)
+            SettingRow(Icons.Rounded.Lock, L("set.privacy"), null, trailing = Icons.AutoMirrored.Rounded.OpenInNew) {
+                if (!Actions.open(context, Config.BASE + "/privacy")) model.fail(L("card.noApp"))
+            }
+            HorizontalDivider(color = Palette.Line)
+            SettingRow(Icons.Rounded.Info, L("set.terms"), null, trailing = Icons.AutoMirrored.Rounded.OpenInNew) {
+                if (!Actions.open(context, Config.BASE + "/terms")) model.fail(L("card.noApp"))
+            }
+            HorizontalDivider(color = Palette.Line)
+            SettingRow(Icons.Rounded.MailOutline, L("set.support"), null, trailing = Icons.AutoMirrored.Rounded.OpenInNew) {
+                if (!Actions.open(context, Config.BASE + "/support")) model.fail(L("card.noApp"))
             }
             HorizontalDivider(color = Palette.Line)
             SettingRow(Icons.Rounded.Star, L("set.version"), version, ltr = true)
