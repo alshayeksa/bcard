@@ -8,7 +8,7 @@ const shots = [
   ['qr', 'شاركها برمز QR', 'يمسحه من أمامك بكاميرا جواله', 'Share it with a QR code', 'They scan it with their phone camera'],
   ['home', 'أكثر من بطاقة', 'لعملك ولمشروعك، ولكل بطاقة رابطها', 'More than one card', 'For your job and your project, each with its link'],
   ['edit', 'عدّلها متى شئت', 'تتحدث عند كل من يملك رابطها', 'Edit it any time', 'It updates for everyone who has the link'],
-  ['view2', 'ألوان تناسب هويتك', 'مع صورتك وشعار شركتك', 'Colours to match your brand', 'With your photo and company logo'],
+  ['view2', 'ألوان تناسب هويتك', 'لكل بطاقة لونها ورابطها', 'Colours to match your brand', 'Each card has its own colour and link'],
 ];
 for (const lang of ['ar', 'en']) {
   fs.mkdirSync(path.join(root, 'screenshots', lang), { recursive: true });
