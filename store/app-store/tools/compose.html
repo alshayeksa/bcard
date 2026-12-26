@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: Tj; src: url(Tajawal-Bold.ttf); font-weight: 700; }
+@font-face { font-family: Tj; src: url(Tajawal-Medium.ttf); font-weight: 500; }
+html, body { margin: 0; width: 1290px; height: 2796px; overflow: hidden; }
+body { font-family: Tj, sans-serif; background: linear-gradient(160deg, #0A5C4C 0%, #0F7A66 48%, #14A085 100%); position: relative; }
+body::before { content: ""; position: absolute; width: 1500px; height: 1500px; border-radius: 50%; background: rgba(255,255,255,.07); top: -620px; inset-inline-start: -520px; }
+body::after { content: ""; position: absolute; width: 900px; height: 900px; border-radius: 50%; background: rgba(232,180,76,.10); bottom: -300px; inset-inline-end: -300px; }
+.cap { position: absolute; top: 150px; left: 90px; right: 90px; text-align: center; color: #fff; z-index: 2; }
+.cap h1 { margin: 0; font-size: 104px; line-height: 1.22; font-weight: 700; letter-spacing: -1px; }
+.cap p { margin: 26px 0 0; font-size: 50px; line-height: 1.45; font-weight: 500; color: rgba(255,255,255,.86); }
+.phone { position: absolute; left: 50%; top: 640px; width: 1010px; transform: translateX(-50%); border-radius: 96px 96px 0 0; overflow: hidden; z-index: 2;
+  box-shadow: 0 60px 120px -30px rgba(0,0,0,.55); border: 14px solid #101623; border-bottom: 0; background: #101623; }
+.phone img { display: block; width: 100%; border-radius: 82px 82px 0 0; }
+</style></head>
+<body>
+<div class="cap"><h1 id="t"></h1><p id="s"></p></div>
+<div class="phone"><img id="i"></div>
+<script>
+const q = new URLSearchParams(location.search);
+document.documentElement.dir = q.get('dir') || 'rtl'; document.documentElement.lang = q.get('dir') === 'ltr' ? 'en' : 'ar';
+t.textContent = q.get('t'); s.textContent = q.get('s'); i.src = q.get('img');
+</script>
+</body></html>
