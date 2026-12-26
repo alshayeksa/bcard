@@ -357,3 +357,7 @@ form .adm-two, .stack > .adm-two { margin-top: 0; }
 .adm-share-bar { height: 8px; border-radius: 999px; background: #F0EDE5; overflow: hidden; }
 .adm-share-bar i { display: block; height: 100%; border-radius: 999px; background: var(--brand2); }
 @media (max-width: 760px) { .adm-two, .adm-three { grid-template-columns: 1fr; } .adm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .adm-kpi b { font-size: 24px; } }
+
+.foot-links { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; }
+.foot-links a { color: var(--muted); text-decoration: none; padding: 8px 2px; }
+.foot-links a:hover { color: var(--brand); }

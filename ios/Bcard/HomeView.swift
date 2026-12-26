@@ -60,6 +60,10 @@ struct HomeView: View {
         .refreshable { await model.refresh() }
         .background(Palette.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            // وضع العرض: نافذة الرمز مفتوحة لتصوير الشاشة
+            if model.demo == "qr", qr == nil, let c = model.cards.first { qr = QRTarget(id: c.id, slug: c.slug) }
+        }
         .sheet(item: $qr) { target in
             QRSheet(slug: target.slug, lang: model.lang) { qr = nil }.presented(model)
         }

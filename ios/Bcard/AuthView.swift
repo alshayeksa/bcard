@@ -98,7 +98,22 @@ struct AuthView: View {
                 .padding(.top, 12)
 
                 Text(L("auth.terms") + " " + Config.host).tj(12).foregroundColor(Palette.muted).multilineTextAlignment(.center)
-                    .padding(.top, 4).padding(.bottom, 24)
+                    .padding(.top, 4)
+                VStack(spacing: 2) {
+                    Text(L("auth.agree")).tj(12).foregroundColor(Palette.muted)
+                    HStack(spacing: 5) {
+                        Button { Actions.open(Config.base + "/terms") {} } label: {
+                            Text(L("set.terms")).tj(12, .bold).foregroundColor(Palette.emerald).underline()
+                        }
+                        .buttonStyle(.plain)
+                        Text(L("auth.and")).tj(12).foregroundColor(Palette.muted)
+                        Button { Actions.open(Config.base + "/privacy") {} } label: {
+                            Text(L("set.privacy")).tj(12, .bold).foregroundColor(Palette.emerald).underline()
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 8).padding(.bottom, 24)
             }
             .padding(.horizontal, 22)
         }

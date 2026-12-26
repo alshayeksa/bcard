@@ -365,7 +365,7 @@ struct EditorView: View {
             Text(L("ed.defLang")).tj(13, .medium).foregroundColor(Palette.muted).padding(.top, 4)
             Segmented(options: [("ar", "العربية"), ("en", "English")], selected: data.defLang) { data.defLang = $0 }
             Field(label: L("ed.slug"), text: Binding(get: { slug }, set: { slug = CardRules.slugInput($0) }),
-                  error: slugProblem.map { LError($0) }, hint: L("ed.slugHint"), kind: .ascii, ltr: true, prefix: Config.host + "/", submit: .done)
+                  error: slugProblem.map { LError($0) }, hint: L("ed.slugHintApp"), kind: .ascii, ltr: true, prefix: Config.host + "/", submit: .done)
                 .padding(.top, 2)
             slugStatus
         }
@@ -499,18 +499,18 @@ private struct ImageSlot: View {
     }
 }
 
-/// ملاحظة الرابط المميز: السعر، زر الطلب، واقتراح متاح.
+/// ملاحظة الرابط المحجوز واقتراح متاح. لا سعر ولا طلب شراء داخل تطبيق الآيفون (قواعد App Store).
 private struct PremiumBox: View {
     let check: SlugCheck
     let onUse: (String) -> Void
     let onRequest: () -> Void
 
     var body: some View {
-        let blocked = check.reason == "slug_blocked"
+        let blocked = true
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "star.fill").font(.system(size: 14)).foregroundColor(Palette.gold)
-                Text(L(blocked ? "pr.blocked" : "pr.premium")).tj(15, .bold).foregroundColor(Palette.gold)
+                Image(systemName: "lock.fill").font(.system(size: 14)).foregroundColor(Palette.gold)
+                Text(L(check.reason == "slug_blocked" ? "pr.blocked" : "pr.reserved")).tj(15, .bold).foregroundColor(Palette.gold)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !blocked {

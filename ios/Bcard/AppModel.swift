@@ -493,27 +493,30 @@ final class AppModel: ObservableObject {
 
     private func startDemo(_ screen: String) {
         var d = CardData()
-        d.name = Bi(ar: "نموذج تجريبي", en: "Demo Tester")
-        d.title = Bi(ar: "مدير تطوير الأعمال", en: "Business Development Manager")
-        d.company = Bi(ar: "شركة التجربة", en: "Sample Co")
+        d.name = Bi(ar: "نورة الأحمد", en: "Noura Alahmad")
+        d.title = Bi(ar: "مديرة تطوير الأعمال", en: "Business Development Director")
+        d.company = Bi(ar: "أفق الرقمية", en: "Ofoq Digital")
         d.dept = Bi(ar: "المبيعات", en: "Sales")
-        d.bio = Bi(ar: "أساعد الشركات على النمو وبناء شراكات ناجحة.", en: "I help companies grow and build successful partnerships.")
+        d.bio = Bi(ar: "أساعد الشركات على النمو وبناء شراكات ناجحة في المنطقة.", en: "I help companies grow and build lasting partnerships across the region.")
         d.address = Bi(ar: "الرياض، حي العليا", en: "Olaya, Riyadh")
-        d.phones = [Phone(v: "+966 50 000 0001", type: "mobile", wa: true), Phone(v: "011 000 0002", type: "work", wa: false)]
-        d.emails = [Email(v: "demo@example.com", type: "work")]
+        d.phones = [Phone(v: "+966 50 000 0001", type: "mobile", wa: true), Phone(v: "+966 11 000 0002", type: "work", wa: false)]
+        d.emails = [Email(v: "noura@example.com", type: "work")]
         d.links = [Link(v: "example.com", label: "")]
-        d.socials = ["linkedin": "demo", "x": "@demo", "instagram": "demo", "github": "demo"]
+        d.socials = ["linkedin": "noura-alahmad", "x": "@noura_alahmad", "instagram": "noura.alahmad"]
         d.theme = "ocean"
         var second = CardData()
-        second.name = Bi(ar: "", en: "Second Card")
-        second.title = Bi(ar: "", en: "Consultant")
+        second.name = Bi(ar: "نورة الأحمد", en: "Noura Alahmad")
+        second.title = Bi(ar: "مستشارة ومتحدثة", en: "Advisor and Speaker")
+        second.company = Bi(ar: "عمل حر", en: "Independent")
+        second.phones = [Phone(v: "+966 50 000 0001", type: "mobile", wa: true)]
         second.theme = "emerald"
-        second.defLang = "en"
-        var first = Card(id: "demo-1", slug: "demo-card", data: d)
+        var first = Card(id: "demo-1", slug: "noura-alahmad", data: d)
         first.views = 128
         first.saves = 17
-        cards = [first, Card(id: "demo-2", slug: "second-card", data: second)]
-        user = User(id: "demo", email: "demo@example.com", name: "Demo Tester", lang: lang)
+        cards = [first, Card(id: "demo-2", slug: "noura-talks", data: second)]
+        cards[1].views = 46
+        cards[1].saves = 9
+        user = User(id: "demo", email: "noura@example.com", name: lang == "ar" ? "نورة الأحمد" : "Noura Alahmad", lang: lang)
         switch screen {
         case "auth":
             phase = .signedOut
@@ -521,6 +524,8 @@ final class AppModel: ObservableObject {
         case "view": path = [.view("demo-1")]
         case "edit": editing = EditTarget(id: "demo-1")
         case "settings": tab = 1
+        case "qr": break
+        case "view2": path = [.view("demo-2")]
         case "dialog":
             path = [.view("demo-1")]
             dialog = AppDialog(icon: "trash", title: L("card.deleteAsk"), body: L("card.deleteBody"), confirm: L("c.delete"), cancel: L("c.cancel"), danger: true) {}
@@ -529,8 +534,8 @@ final class AppModel: ObservableObject {
         case "message":
             message = AppMessage(json: [
                 "id": "demo",
-                "title": ["ar": "جديد: الروابط المميزة", "en": "New: premium links"],
-                "body": ["ar": "احجز رابطًا قصيرًا باسمك قبل أن يسبقك غيرك.", "en": "Reserve a short link with your name before someone else does."],
+                "title": ["ar": "جديد: شارك بطاقتك كصورة", "en": "New: share your card as an image"],
+                "body": ["ar": "احفظ بطاقتك صورةً وأرسلها في أي محادثة.", "en": "Save your card as an image and send it in any chat."],
                 "link": "https://bcard.alshaye.ai",
             ])
         case "update":

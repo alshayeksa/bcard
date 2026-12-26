@@ -22,7 +22,6 @@ struct SettingsView: View {
                 SectionCard(title: L("set.language")) {
                     Segmented(options: [("ar", "العربية"), ("en", "English")], selected: model.lang) { model.changeLang($0) }
                 }
-                premium
                 SectionCard(title: L("set.security")) {
                     SettingRow(icon: "lock", title: L("set.changePw"), chevron: true) { sheet = .password }
                     Divider().overlay(Palette.line)
@@ -47,6 +46,18 @@ struct SettingsView: View {
                         Actions.open(Config.base) { model.say(L("card.noApp"), .error) }
                     }
                     Divider().overlay(Palette.line)
+                    SettingRow(icon: "hand.raised", title: L("set.privacy"), trailing: "arrow.up.right") {
+                        Actions.open(Config.base + "/privacy") { model.say(L("card.noApp"), .error) }
+                    }
+                    Divider().overlay(Palette.line)
+                    SettingRow(icon: "doc.text", title: L("set.terms"), trailing: "arrow.up.right") {
+                        Actions.open(Config.base + "/terms") { model.say(L("card.noApp"), .error) }
+                    }
+                    Divider().overlay(Palette.line)
+                    SettingRow(icon: "questionmark.circle", title: L("set.support"), trailing: "arrow.up.right") {
+                        Actions.open(Config.base + "/support") { model.say(L("card.noApp"), .error) }
+                    }
+                    Divider().overlay(Palette.line)
                     SettingRow(icon: "star", title: L("set.version"), value: version, ltr: true)
                 }
                 SectionCard(title: L("set.danger")) {
@@ -60,7 +71,6 @@ struct SettingsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task {
             guard model.demo == nil else { return }
-            names = try? await model.api.myNames()
         }
         .sheet(item: $sheet) { item in
             Group {
