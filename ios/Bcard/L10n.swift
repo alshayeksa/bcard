@@ -17,5 +17,7 @@ func LL(_ key: String, _ lang: String) -> String {
 
 /// رسالة خطأ الخادم برمزه، أو رسالة عامة للرموز غير المعروفة.
 func LError(_ code: String) -> String {
+    // لا ذكر للبيع داخل تطبيق الآيفون: الرابط المميز يظهر محجوزًا فقط
+    if code == "slug_premium" { return L("pr.reserved") }
     l10nTable["e." + code] != nil ? L("e." + code) : L("e.server_error")
 }
